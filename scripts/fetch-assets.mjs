@@ -1,5 +1,5 @@
 // 외부 자산 내려받기: H5P 공식 허브의 라이브러리 묶음과 CC BY 영상.
-// 이미 받은 파일은 건너뛴다. 다시 받으려면 `pnpm fetch --force`.
+// 이미 받은 파일은 건너뛴다. 다시 받으려면 `pnpm assets --force`.
 import { execFile } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
 import { mkdir, rm, stat } from 'node:fs/promises';

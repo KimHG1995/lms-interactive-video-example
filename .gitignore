@@ -1,4 +1,8 @@
 node_modules/
 dist/
 vendor/
+# scripts/build-h5p.mjs 가 만드는 것
+public/h5p/
+public/player/
+public/*.h5p
 .DS_Store

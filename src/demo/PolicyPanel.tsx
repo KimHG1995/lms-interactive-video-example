@@ -1,0 +1,133 @@
+// 플레이어 제어 정책을 고르는 패널. 고른 값은 InteractiveVideoPlayer 의 policy 로 그대로 들어간다.
+import {
+  type PlayerPolicy,
+  SEEK_MODES,
+  SPEED_LIMITS,
+  type SeekMode,
+  serializePolicy,
+} from '../player/policy.ts';
+import type { BlockedAttempt, Progress } from '../player/types.ts';
+import { clock } from './format.ts';
+
+const SEEK_LABELS: Record<SeekMode, { label: string; hint: string }> = {
+  free: { label: '자유', hint: '어디로든 이동' },
+  watched: { label: '본 곳까지만', hint: '앞으로 건너뛰기 금지' },
+  locked: { label: '잠금', hint: '탐색 막대 조작 금지' },
+};
+const SPEED_LABELS: Record<number, string> = { 1: '1배속 고정', 1.5: '1.5배까지', 2: '2배까지' };
+
+interface Props {
+  policy: PlayerPolicy;
+  onChange: (policy: PlayerPolicy) => void;
+  progress: Progress | null;
+  blocked: BlockedAttempt[];
+}
+
+function describeBlocked(attempt: BlockedAttempt): string {
+  return attempt.kind === 'seek'
+    ? `${clock(attempt.to)} 로 이동하려던 것을 ${clock(attempt.from)} 로 되돌림`
+    : `${attempt.to}배속을 ${attempt.from}배속으로 되돌림`;
+}
+
+export function PolicyPanel({ policy, onChange, progress, blocked }: Props) {
+  const set = (patch: Partial<PlayerPolicy>) => onChange({ ...policy, ...patch });
+  const query = serializePolicy(policy);
+  const last = blocked.at(-1);
+
+  return (
+    <section className="card">
+      <h2>플레이어 제어</h2>
+      <p className="hint">건너뛰기 같은 부정 수강을 막는 플래그입니다. 바꾸면 재생 중에도 바로 적용됩니다.</p>
+
+      <fieldset className="choices">
+        <legend>타임라인 탐색</legend>
+        {SEEK_MODES.map((mode) => (
+          <label key={mode} className="choice">
+            <input
+              type="radio"
+              name="seek"
+              checked={policy.seek === mode}
+              onChange={() => set({ seek: mode })}
+            />
+            <span>
+              <strong>{SEEK_LABELS[mode].label}</strong>
+              <small>{SEEK_LABELS[mode].hint}</small>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+
+      <fieldset className="choices">
+        <legend>배속</legend>
+        {SPEED_LIMITS.map((limit) => (
+          <label key={limit} className="choice">
+            <input
+              type="radio"
+              name="speed"
+              checked={policy.maxSpeed === limit}
+              onChange={() => set({ maxSpeed: limit })}
+            />
+            <span>
+              <strong>{SPEED_LABELS[limit] ?? `${limit}배까지`}</strong>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+
+      <fieldset className="choices">
+        <legend>버튼과 동작</legend>
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={policy.captions}
+            onChange={(event) => set({ captions: event.target.checked })}
+          />
+          <span>
+            <strong>자막</strong>
+          </span>
+        </label>
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={policy.fullscreen}
+            onChange={(event) => set({ fullscreen: event.target.checked })}
+          />
+          <span>
+            <strong>전체 화면</strong>
+          </span>
+        </label>
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={policy.pauseWhenHidden}
+            onChange={(event) => set({ pauseWhenHidden: event.target.checked })}
+          />
+          <span>
+            <strong>다른 탭으로 가면 멈춤</strong>
+          </span>
+        </label>
+      </fieldset>
+
+      <dl className="facts">
+        <div>
+          <dt>시청 진도</dt>
+          <dd>
+            {progress
+              ? `지금 ${clock(progress.currentTime)}, 가장 멀리 본 곳 ${clock(progress.maxWatched)} / ${clock(progress.duration)}`
+              : '아직 재생하지 않았습니다.'}
+          </dd>
+        </div>
+        <div>
+          <dt>막은 조작</dt>
+          <dd>{last ? `${blocked.length}회. 마지막: ${describeBlocked(last)}` : '없음'}</dd>
+        </div>
+        <div>
+          <dt>주소 플래그</dt>
+          <dd>
+            <code>{query ? `?${query}` : '(기본값)'}</code>
+          </dd>
+        </div>
+      </dl>
+    </section>
+  );
+}

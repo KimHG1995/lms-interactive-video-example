@@ -20,7 +20,7 @@ export const meta = {
   mainLibrary: 'H5P.InteractiveVideo',
   license: 'U',
   licenseExtras: '영상: "Berry Smoothie" by Joanna Siemek, CC BY 3.0, https://vimeo.com/68264542',
-  // src/ 에서 패키지의 content/ 로 그대로 복사할 파일
+  // h5p-content/ 에서 패키지의 content/ 로 그대로 복사할 파일
   contentAssets: [{ from: 'captions.ko.vtt', to: 'videos/captions.ko.vtt' }],
 };
 

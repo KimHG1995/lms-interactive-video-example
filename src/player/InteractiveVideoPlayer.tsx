@@ -1,0 +1,211 @@
+// H5P Interactive Video 를 React 에서 쓰는 컴포넌트.
+// h5p-standalone 이 iframe 을 만들어 그 안에서 H5P 를 돌리고, 이 컴포넌트는 그 인스턴스에
+// 정책(탐색, 배속, 자막, 전체 화면)을 적용하고 xAPI 문장을 밖으로 내보낸다.
+import { H5P as H5PStandalone } from 'h5p-standalone';
+import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
+
+import { type H5PCore, installFullscreenFallback } from './fullscreenFallback.ts';
+import { DEFAULT_POLICY, type PlayerPolicy } from './policy.ts';
+import { type PolicyController, attachPolicyController } from './policyController.ts';
+import type {
+  BlockedAttempt,
+  InteractiveVideoInstance,
+  Progress,
+  XapiStatement,
+} from './types.ts';
+
+export interface PlayerHandle {
+  /** 정책이 허용하면 그 시각으로 옮겨 재생하고 true 를 돌려준다. */
+  jumpTo(seconds: number): boolean;
+}
+
+export interface InteractiveVideoPlayerProps {
+  /** h5p.json 과 라이브러리 폴더, content/ 가 들어 있는 (풀어 놓은 .h5p) 폴더의 주소 */
+  h5pPath: string;
+  /** h5p-standalone 의 frame.bundle.js 와 styles/ 가 있는 폴더의 주소 */
+  playerPath: string;
+  /** 제어 정책. 재생 중에 바꿔도 플레이어를 다시 만들지 않고 적용한다. */
+  policy?: PlayerPolicy;
+  /** 문항을 풀 때마다 H5P 가 내보내는 xAPI 문장 */
+  onXapi?: (statement: XapiStatement) => void;
+  onProgress?: (progress: Progress) => void;
+  /** 정책 때문에 되돌린 조작 */
+  onBlocked?: (attempt: BlockedAttempt) => void;
+  ref?: Ref<PlayerHandle>;
+  className?: string;
+}
+
+// 문항 안의 문자열은 content.json 에 들어 있고, 플레이어 틀의 문자열만 여기서 바꾼다.
+const FRAME_TRANSLATIONS = {
+  H5P: {
+    fullscreen: '전체 화면',
+    disableFullscreen: '전체 화면 끝내기',
+    copyrights: '이용 권한',
+    copyrightInformation: '이용 권한',
+    copyrightsDescription: '이 콘텐츠의 저작권 정보를 봅니다.',
+    noCopyrights: '이 콘텐츠에는 저작권 정보가 없습니다.',
+    close: '닫기',
+    title: '제목',
+    author: '저작자',
+    year: '연도',
+    source: '출처',
+    license: '라이선스',
+  },
+};
+
+type FrameWindow = Window & { H5P?: { instances?: InteractiveVideoInstance[] } };
+
+/** iframe 안에서 Interactive Video 가 조작 막대까지 다 만들 때를 기다린다. */
+function waitForInstance(
+  iframe: HTMLIFrameElement,
+  isCancelled: () => boolean,
+): Promise<InteractiveVideoInstance | null> {
+  return new Promise((resolve) => {
+    const deadline = performance.now() + 30_000;
+    const check = () => {
+      if (isCancelled()) return resolve(null);
+      const instance = (iframe.contentWindow as FrameWindow | null)?.H5P?.instances?.[0];
+      if (instance?.controls?.$slider) return resolve(instance);
+      if (performance.now() > deadline) return resolve(null);
+      window.setTimeout(check, 100);
+    };
+    check();
+  });
+}
+
+export function InteractiveVideoPlayer({
+  h5pPath,
+  playerPath,
+  policy = DEFAULT_POLICY,
+  onXapi,
+  onProgress,
+  onBlocked,
+  ref,
+  className,
+}: InteractiveVideoPlayerProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const instanceRef = useRef<InteractiveVideoInstance | null>(null);
+  const controllerRef = useRef<PolicyController | null>(null);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+
+  // 콜백과 정책이 바뀌었다고 플레이어를 다시 만들지 않도록 최신 값을 ref 로 읽는다.
+  const latest = useRef({ policy, onXapi, onProgress, onBlocked });
+  useEffect(() => {
+    latest.current = { policy, onXapi, onProgress, onBlocked };
+  });
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const host = document.createElement('div');
+    container.append(host);
+    let cancelled = false;
+    const cleanups: (() => void)[] = [];
+
+    const start = async () => {
+      // 개발 모드(StrictMode)는 이펙트를 한 번 더 돌린다. 한 박자 늦춰 취소된 쪽은 아무것도 만들지 않게 한다.
+      await Promise.resolve();
+      if (cancelled) return;
+
+      await new H5PStandalone(host, {
+        h5pJsonPath: h5pPath,
+        frameJs: `${playerPath}/frame.bundle.js`,
+        frameCss: `${playerPath}/styles/h5p.css`,
+        frame: true,
+        copyright: true,
+        fullScreen: true,
+        // 하위 문항의 문장은 여기에 ?subContentId=... 가 붙은 id 로 나온다.
+        xAPIObjectIRI: new URL(`${h5pPath}/`, document.baseURI).href,
+        translations: FRAME_TRANSLATIONS,
+      });
+      if (cancelled) return;
+
+      const core = window.H5P;
+      if (core?.fullScreen) cleanups.push(installFullscreenFallback(core as H5PCore));
+
+      const dispatcher = core?.externalDispatcher;
+      if (dispatcher) {
+        const listener = (event: { data: { statement: XapiStatement } }) =>
+          latest.current.onXapi?.(event.data.statement);
+        dispatcher.on('xAPI', listener);
+        cleanups.push(() => dispatcher.off('xAPI', listener));
+      }
+
+      const iframe = host.querySelector('iframe');
+      if (!iframe) throw new Error('H5P iframe 이 만들어지지 않았습니다.');
+      iframe.setAttribute('allowfullscreen', '');
+      const instance = await waitForInstance(iframe, () => cancelled);
+      if (cancelled) return;
+      if (!instance) throw new Error('H5P Interactive Video 가 준비되지 않았습니다.');
+
+      // Interactive Video 의 틀은 내용이 몇 픽셀 넘치는데, 문항을 닫고 초점이 옮겨 가면 그만큼
+      // 위로 밀려 아래에 검은 띠가 생긴다. 넘침을 감추는 틀이므로 밀리지 않게 붙잡아 둔다.
+      const frameContainer = iframe.contentDocument?.querySelector('.h5p-container');
+      if (frameContainer) {
+        const unscroll = () => {
+          if (frameContainer.scrollTop !== 0) frameContainer.scrollTop = 0;
+        };
+        frameContainer.addEventListener('scroll', unscroll);
+        cleanups.push(() => frameContainer.removeEventListener('scroll', unscroll));
+      }
+
+      const controller = attachPolicyController({
+        iframe,
+        instance,
+        policy: latest.current.policy,
+        onProgress: (progress) => latest.current.onProgress?.(progress),
+        onBlocked: (attempt) => latest.current.onBlocked?.(attempt),
+      });
+      cleanups.push(() => controller.destroy());
+      instanceRef.current = instance;
+      controllerRef.current = controller;
+      setStatus('ready');
+    };
+
+    start().catch((error: unknown) => {
+      if (cancelled) return;
+      console.error(error);
+      setStatus('error');
+    });
+
+    return () => {
+      cancelled = true;
+      for (const cleanup of cleanups.reverse()) cleanup();
+      instanceRef.current = null;
+      controllerRef.current = null;
+      host.remove();
+    };
+  }, [h5pPath, playerPath]);
+
+  useEffect(() => {
+    if (status === 'ready') controllerRef.current?.update(policy);
+  }, [policy, status]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      jumpTo(seconds) {
+        const instance = instanceRef.current;
+        const target = Math.max(0, seconds);
+        if (!instance || instance.isSkippingProhibited(target)) return false;
+        if (instance.dnb?.dialog?.isOpen()) instance.dnb.dialog.close(); // 열려 있던 문항은 닫고 간다
+        instance.seek(target);
+        instance.play();
+        return true;
+      },
+    }),
+    [],
+  );
+
+  return (
+    <div className={className} data-status={status}>
+      <div ref={containerRef} />
+      {status === 'error' && (
+        <p role="alert">
+          플레이어를 불러오지 못했습니다. <code>pnpm assets</code> 와 <code>pnpm h5p</code> 를 먼저
+          실행했는지 확인하세요.
+        </p>
+      )}
+    </div>
+  );
+}

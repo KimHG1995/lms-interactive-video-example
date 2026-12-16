@@ -1,7 +1,8 @@
-// src/content.mjs + vendor 의 라이브러리, 영상을 묶어 두 가지를 만든다.
-//   dist/site/h5p/                    풀어 놓은 H5P 패키지 (h5p-standalone 이 그대로 읽는다)
-//   dist/site/berry-smoothie-quiz.h5p  LMS 업로드용 패키지
-// dist/site 전체가 정적 사이트라 어느 정적 호스팅에 올려도 된다.
+// h5p-content/content.mjs + vendor 의 라이브러리, 영상을 묶어 public/ 아래에 세 가지를 만든다.
+//   public/h5p/                     풀어 놓은 H5P 패키지 (h5p-standalone 이 그대로 읽는다)
+//   public/berry-smoothie-quiz.h5p  LMS 업로드용 패키지
+//   public/player/                  h5p-standalone 이 iframe 안에 싣는 H5P 코어 (frame.bundle.js, 스타일)
+// public/ 은 Vite 가 개발 서버에서 그대로 내주고, 빌드할 때 dist/site 로 복사한다.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
@@ -9,17 +10,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { createContent, meta } from '../src/content.mjs';
-import { l10nOverrides } from '../src/l10n-ko.mjs';
+import { createContent, meta } from '../h5p-content/content.mjs';
+import { l10nOverrides } from '../h5p-content/l10n-ko.mjs';
 
 const run = promisify(execFile);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VENDOR = path.join(root, 'vendor/hub-extracted');
 const VIDEO = path.join(root, 'vendor/video/berry-smoothie.mp4');
 const PLAYER = path.join(root, 'node_modules/h5p-standalone/dist');
-const SITE = path.join(root, 'dist/site');
-const PKG = path.join(SITE, 'h5p');
-const H5P_FILE = path.join(SITE, 'berry-smoothie-quiz.h5p');
+const SOURCE = path.join(root, 'h5p-content');
+const PUBLIC = path.join(root, 'public');
+const PKG = path.join(PUBLIC, 'h5p');
+const PLAYER_OUT = path.join(PUBLIC, 'player');
+const H5P_FILE = path.join(PUBLIC, 'berry-smoothie-quiz.h5p');
 
 const readJson = async (file) => JSON.parse(await readFile(file, 'utf8'));
 const exists = (p) => stat(p).then(() => true, () => false);
@@ -27,7 +30,7 @@ const depKey = (d) => `${d.machineName} ${d.majorVersion}.${d.minorVersion}`;
 
 for (const [what, p] of [['라이브러리', VENDOR], ['영상', VIDEO], ['플레이어', PLAYER]]) {
   if (!(await exists(p))) {
-    console.error(`${what}가 없습니다: ${path.relative(root, p)}\n먼저 pnpm install 과 pnpm fetch 를 실행하세요.`);
+    console.error(`${what}가 없습니다: ${path.relative(root, p)}\n먼저 pnpm install 과 pnpm assets 를 실행하세요.`);
     process.exit(1);
   }
 }
@@ -89,7 +92,7 @@ function merge(base, over) {
 // 라이브러리 버전이 바뀌어 키가 사라졌거나 오타가 났을 때 조용히 넘어가지 않게 한다.
 function assertKnownKeys(over, base, where) {
   for (const [k, v] of Object.entries(over)) {
-    if (!isObj(base) || !(k in base)) throw new Error(`src/l10n-ko.mjs: ${where} 에 없는 문자열 키 "${k}"`);
+    if (!isObj(base) || !(k in base)) throw new Error(`h5p-content/l10n-ko.mjs: ${where} 에 없는 문자열 키 "${k}"`);
     if (isObj(v)) assertKnownKeys(v, base[k], `${where}.${k}`);
   }
 }
@@ -162,7 +165,7 @@ const h5pJson = {
 };
 
 // ── 4. 패키지 폴더 조립
-await rm(SITE, { recursive: true, force: true });
+for (const out of [PKG, PLAYER_OUT, H5P_FILE]) await rm(out, { recursive: true, force: true });
 await mkdir(path.join(PKG, 'content/videos'), { recursive: true });
 const noDotfiles = (src) => !path.basename(src).startsWith('.');
 for (const key of packaged) {
@@ -173,17 +176,16 @@ await writeFile(path.join(PKG, 'h5p.json'), `${JSON.stringify(h5pJson, null, 2)}
 await writeFile(path.join(PKG, 'content/content.json'), `${JSON.stringify(content, null, 2)}\n`);
 await cp(VIDEO, path.join(PKG, 'content/videos/berry-smoothie.mp4'));
 for (const asset of meta.contentAssets ?? []) {
-  await cp(path.join(root, 'src', asset.from), path.join(PKG, 'content', asset.to));
+  await cp(path.join(SOURCE, asset.from), path.join(PKG, 'content', asset.to));
 }
 
 // ── 5. .h5p 로 압축 (h5p.json 이 zip 최상위에 와야 한다. 폴더 항목과 숨김 파일은 넣지 않는다)
 await run('zip', ['-r', '-D', '-X', '-q', H5P_FILE, '.', '-x', '.*', '-x', '*/.*'], { cwd: PKG });
 
-// ── 6. 미리보기 사이트
-await cp(PLAYER, path.join(SITE, 'player'), { recursive: true, filter: noDotfiles });
-await cp(path.join(root, 'preview'), SITE, { recursive: true, filter: noDotfiles });
+// ── 6. 플레이어 틀 (iframe 안에서 도는 H5P 코어)
+await cp(PLAYER, PLAYER_OUT, { recursive: true, filter: noDotfiles });
 
 const { size } = await stat(H5P_FILE);
 console.log(`콘텐츠가 쓰는 라이브러리 ${used.size}개, 재생용 ${runtime.length}개, 패키지 포함 ${packaged.length}개`);
 console.log(`만듦: ${path.relative(root, H5P_FILE)} (${(size / 1e6).toFixed(1)} MB)`);
-console.log(`만듦: ${path.relative(root, SITE)}/ (pnpm serve 로 확인)`);
+console.log(`만듦: ${path.relative(root, PKG)}/, ${path.relative(root, PLAYER_OUT)}/`);
