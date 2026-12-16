@@ -1,0 +1,4 @@
+# h5p-standalone 의 preinstall 스크립트(only-allow yarn)는 그 패키지 개발용이라 실행하지 않는다.
+# 배포된 dist/ 만 쓴다.
+allowBuilds:
+  h5p-standalone: false

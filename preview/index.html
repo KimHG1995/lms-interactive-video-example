@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>베리 스무디 만들기 퀴즈, LMS 인터랙티브 비디오 예제</title>
+    <style>
+      :root {
+        --bg: #f7f4f0;
+        --card: #ffffff;
+        --ink: #211c26;
+        --muted: #6d6672;
+        --line: #e6dfd7;
+        --berry: #a61e4d;
+        --berry-soft: #fbe9ef;
+        --blue: #3b4a9c;
+        --blue-soft: #e9ecfa;
+        --ok: #2b7a3d;
+        --ok-soft: #e6f4e9;
+        --bad: #b42b2b;
+        --bad-soft: #fbe9e9;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 15px/1.55 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont,
+          'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', system-ui, sans-serif;
+        word-break: keep-all;
+      }
+      .page {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding: 28px 24px 48px;
+      }
+      .top {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 24px;
+        margin-bottom: 22px;
+      }
+      .eyebrow {
+        margin: 0 0 4px;
+        color: var(--berry);
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+      }
+      h1 {
+        margin: 0;
+        font-size: 28px;
+        line-height: 1.25;
+        letter-spacing: -0.02em;
+      }
+      .lede {
+        margin: 8px 0 0;
+        max-width: 62ch;
+        color: var(--muted);
+      }
+      .download {
+        flex: none;
+        padding: 10px 16px;
+        border-radius: 10px;
+        background: var(--ink);
+        color: #fff;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      .download:hover {
+        background: var(--berry);
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 360px;
+        gap: 20px;
+        align-items: start;
+      }
+      /* 열 폭을 minmax(0, 1fr) 로 잡아야 표나 플레이어의 최소 폭이 화면 밖으로 밀어내지 않는다 */
+      .stage,
+      .side {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 20px;
+        min-width: 0;
+      }
+      .table-wrap {
+        overflow-x: auto;
+      }
+      .player {
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--card);
+        min-height: 240px;
+      }
+      .player iframe {
+        display: block;
+      }
+      .card {
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--card);
+        padding: 18px 20px;
+      }
+      h2 {
+        margin: 0;
+        font-size: 16px;
+      }
+      .hint {
+        margin: 4px 0 0;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      table {
+        width: 100%;
+        margin-top: 12px;
+        border-collapse: collapse;
+        font-size: 14px;
+      }
+      th {
+        padding: 6px 8px;
+        border-bottom: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 600;
+        text-align: left;
+        white-space: nowrap;
+      }
+      td {
+        padding: 9px 8px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: middle;
+      }
+      tr:last-child td {
+        border-bottom: 0;
+      }
+      .time {
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .tag {
+        display: inline-block;
+        margin-right: 4px;
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: var(--blue-soft);
+        color: var(--blue);
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .tag.plain {
+        background: #f0ece7;
+        color: var(--muted);
+      }
+      .tag.branch {
+        background: var(--berry-soft);
+        color: var(--berry);
+      }
+      button {
+        font: inherit;
+        cursor: pointer;
+      }
+      .jump,
+      .ghost {
+        padding: 4px 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #fff;
+        color: var(--ink);
+        font-size: 13px;
+        white-space: nowrap;
+      }
+      .jump:hover,
+      .ghost:hover {
+        border-color: var(--ink);
+      }
+      .side {
+        position: sticky;
+        top: 16px;
+      }
+      .score-now {
+        margin-top: 8px;
+        font-size: 34px;
+        font-weight: 700;
+        line-height: 1.1;
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+      }
+      .score-now small {
+        color: var(--muted);
+        font-size: 16px;
+        font-weight: 500;
+      }
+      .log-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .log-head h2 {
+        margin-right: auto;
+      }
+      .log-head label {
+        color: var(--muted);
+        font-size: 13px;
+        white-space: nowrap;
+      }
+      #events {
+        display: grid;
+        gap: 8px;
+        max-height: 520px;
+        margin: 12px 0 0;
+        padding: 0;
+        overflow: auto;
+        list-style: none;
+      }
+      .empty {
+        margin: 12px 0 0;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .ev {
+        padding: 8px 10px;
+        border: 1px solid var(--line);
+        border-left: 4px solid var(--line);
+        border-radius: 8px;
+        font-size: 13px;
+      }
+      .ev.ok {
+        border-left-color: var(--ok);
+        background: var(--ok-soft);
+      }
+      .ev.bad {
+        border-left-color: var(--bad);
+        background: var(--bad-soft);
+      }
+      .ev.done {
+        border-left-color: var(--berry);
+        background: var(--berry-soft);
+      }
+      .ev-head {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+      }
+      .verb {
+        flex: none;
+        font-weight: 700;
+      }
+      .name {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .pts {
+        flex: none;
+        margin-left: auto;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+      .ev-meta {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      details summary {
+        color: var(--muted);
+        font-size: 12px;
+        cursor: pointer;
+      }
+      pre {
+        max-height: 240px;
+        margin: 6px 0 0;
+        padding: 8px;
+        overflow: auto;
+        border-radius: 6px;
+        background: #fff;
+        font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      footer {
+        margin-top: 24px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      footer a {
+        color: inherit;
+      }
+      @media (max-width: 980px) {
+        .layout {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .side {
+          position: static;
+        }
+        .top {
+          align-items: flex-start;
+          flex-direction: column;
+        }
+      }
+      @media (max-width: 520px) {
+        .page {
+          padding: 20px 14px 40px;
+        }
+        .card {
+          padding: 16px 14px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="top">
+        <div>
+          <p class="eyebrow">LMS 인터랙티브 비디오 예제, H5P Interactive Video</p>
+          <h1>베리 스무디 만들기 퀴즈</h1>
+          <p class="lede">
+            과일 영상 위에 퀴즈를 얹은 예제입니다. 재생하면 정해진 시점에 문제가 나오고, 풀 때마다 오른쪽에 xAPI
+            이벤트가 쌓입니다.
+          </p>
+        </div>
+        <a class="download" href="./berry-smoothie-quiz.h5p" download>.h5p 내려받기</a>
+      </header>
+
+      <main class="layout">
+        <div class="stage">
+          <div class="player" id="h5p-container"></div>
+
+          <section class="card">
+            <h2>문항 구성</h2>
+            <p class="hint">content.json 에서 읽어 온 목록입니다. 이동을 누르면 그 문항이 나오기 1초 전으로 갑니다.</p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>시점</th>
+                    <th>유형</th>
+                    <th>내용</th>
+                    <th>동작</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="timeline"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <aside class="side">
+          <section class="card">
+            <h2>점수</h2>
+            <div class="score-now"><span id="score-raw">0</span> <small>/ <span id="score-max">0</span>점</small></div>
+            <p class="hint" id="score-note">아직 채점된 문항이 없습니다.</p>
+          </section>
+
+          <section class="card">
+            <div class="log-head">
+              <h2>xAPI 이벤트</h2>
+              <label><input type="checkbox" id="only-scored" /> 채점만</label>
+              <button class="ghost" id="clear" type="button">지우기</button>
+            </div>
+            <p class="empty" id="empty">영상을 재생하고 문제를 풀면 여기에 기록됩니다.</p>
+            <ol id="events"></ol>
+          </section>
+        </aside>
+      </main>
+
+      <footer>
+        영상: “Berry Smoothie” by Joanna Siemek,
+        <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>,
+        <a href="https://vimeo.com/68264542">vimeo.com/68264542</a>. 플레이어:
+        <a href="https://github.com/tunapanda/h5p-standalone">h5p-standalone</a>. 콘텐츠 유형: H5P Interactive
+        Video. 소스:
+        <a href="https://github.com/KimHG1995/lms-interactive-video-example">github.com/KimHG1995/lms-interactive-video-example</a>.
+      </footer>
+    </div>
+
+    <script src="./player/main.bundle.js"></script>
+    <script>
+      // ── 1. 플레이어 붙이기
+      // h5pJsonPath 는 h5p.json 과 라이브러리 폴더, content/ 가 들어 있는 (풀어 놓은 .h5p) 폴더다.
+      const container = document.getElementById('h5p-container');
+      const ready = new H5PStandalone.H5P(container, {
+        h5pJsonPath: './h5p',
+        frameJs: './player/frame.bundle.js',
+        frameCss: './player/styles/h5p.css',
+        frame: true, // 아래쪽 동작 막대
+        copyright: true, // "이용 권한" 버튼 (영상 출처 표기)
+        fullScreen: true,
+        // xAPI 문장의 object.id 로 쓰일 활동 식별자. 하위 문항은 여기에 ?subContentId=... 가 붙는다.
+        xAPIObjectIRI: new URL('./h5p/', window.location.href).href,
+        // 문항 안의 문자열은 content.json 에 들어 있고, 플레이어 틀의 문자열만 여기서 바꾼다.
+        translations: {
+          H5P: {
+            fullscreen: '전체 화면',
+            disableFullscreen: '전체 화면 끝내기',
+            copyrights: '이용 권한',
+            copyrightInformation: '이용 권한',
+            copyrightsDescription: '이 콘텐츠의 저작권 정보를 봅니다.',
+            noCopyrights: '이 콘텐츠에는 저작권 정보가 없습니다.',
+            close: '닫기',
+            title: '제목',
+            author: '저작자',
+            year: '연도',
+            source: '출처',
+            license: '라이선스',
+          },
+        },
+      });
+
+      // ── 2. xAPI 이벤트 받기
+      // 문항을 풀 때마다 H5P 가 xAPI 문장을 내보낸다. LMS 는 이 문장을 받아 성적으로 저장한다.
+      const VERBS = {
+        attempted: '시작',
+        interacted: '조작',
+        answered: '채점',
+        completed: '제출',
+        'accessed-copyright': '출처 보기',
+      };
+      const list = document.getElementById('events');
+      const onlyScored = document.getElementById('only-scored');
+      const scores = new Map(); // 문항의 subContentId → 마지막 점수
+      let submitted = null;
+      const plain = (html) => html?.replace(/<[^>]+>/g, '').trim() || undefined;
+
+      const el = (tag, className, text) => {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+      };
+      const firstValue = (obj) => (obj ? Object.values(obj)[0] : undefined);
+
+      function onStatement(statement) {
+        const verb = statement.verb.id.split('/').pop();
+        const definition = statement.object?.definition ?? {};
+        const subContentId = /subContentId=([0-9a-f-]+)/.exec(statement.object?.id ?? '')?.[1];
+        const score = statement.result?.score;
+        const scored = Boolean(score) && (verb === 'answered' || verb === 'completed');
+        // 부모가 영상 전체이면 영상에 직접 놓인 문항이다. 단일 선택 묶음처럼 문항 안에 든
+        // 낱개 질문도 따로 문장을 내는데, 묶음 점수에 이미 들어 있으므로 합산하지 않는다.
+        const parentId = statement.context?.contextActivities?.parent?.[0]?.id ?? '';
+        const nested = parentId.includes('subContentId=');
+
+        if (scored && subContentId && !nested) scores.set(subContentId, score);
+        if (verb === 'completed' && !subContentId && score) submitted = score;
+        renderScore();
+
+        const item = el('li', 'ev');
+        item.dataset.scored = scored;
+        if (verb === 'completed' && !subContentId) item.classList.add('done');
+        else if (scored) item.classList.add(score.raw === score.max ? 'ok' : 'bad');
+
+        const name =
+          firstValue(definition.name) ?? plain(firstValue(definition.description)) ?? (subContentId ? '문항' : '전체');
+        const head = el('div', 'ev-head');
+        head.append(el('span', 'verb', VERBS[verb] ?? verb));
+        head.append(el('span', 'name', nested ? `↳ ${name}` : name));
+        if (scored) head.append(el('span', 'pts', `${score.raw} / ${score.max}`));
+        item.append(head);
+
+        const meta = [new Date().toTimeString().slice(0, 8), verb];
+        if (statement.result?.response !== undefined) meta.push(`응답 ${JSON.stringify(statement.result.response)}`);
+        item.append(el('div', 'ev-meta', meta.join(', ')));
+
+        const details = el('details');
+        details.append(el('summary', '', '문장 보기'), el('pre', '', JSON.stringify(statement, null, 2)));
+        item.append(details);
+
+        list.prepend(item);
+        applyFilter();
+      }
+
+      function renderScore() {
+        const all = [...scores.values()];
+        const raw = all.reduce((sum, s) => sum + s.raw, 0);
+        const max = all.reduce((sum, s) => sum + s.max, 0);
+        document.getElementById('score-raw').textContent = submitted ? submitted.raw : raw;
+        document.getElementById('score-max').textContent = submitted ? submitted.max : max;
+        document.getElementById('score-note').textContent = submitted
+          ? '답안을 제출했습니다. 전체 만점 기준 점수입니다.'
+          : all.length
+            ? `채점된 문항 ${all.length}개 기준입니다. 제출하면 전체 만점 기준으로 바뀝니다.`
+            : '아직 채점된 문항이 없습니다.';
+      }
+
+      function applyFilter() {
+        for (const item of list.children) item.hidden = onlyScored.checked && item.dataset.scored !== 'true';
+        document.getElementById('empty').hidden = list.children.length > 0;
+      }
+      onlyScored.addEventListener('change', applyFilter);
+      document.getElementById('clear').addEventListener('click', () => {
+        list.replaceChildren();
+        applyFilter();
+      });
+
+      ready.then(() => {
+        H5P.externalDispatcher.on('xAPI', (event) => onStatement(event.data.statement));
+      });
+
+      // ── 3. 문항 구성표 (content.json 을 그대로 읽어 그린다)
+      const TYPES = {
+        'H5P.Text': '텍스트 팝업',
+        'H5P.MultiChoice': '객관식',
+        'H5P.TrueFalse': '참/거짓',
+        'H5P.Blanks': '빈칸 채우기',
+        'H5P.DragText': '단어 끌어다 놓기',
+        'H5P.SingleChoiceSet': '단일 선택 묶음',
+        'H5P.Summary': '요약',
+      };
+      const clock = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+
+      // 플레이어는 iframe 안에서 돈다. 그 안의 H5P.instances[0] 이 Interactive Video 인스턴스다.
+      function jump(seconds) {
+        const video = container.querySelector('iframe')?.contentWindow?.H5P?.instances?.[0];
+        if (!video) return;
+        if (video.dnb?.dialog?.isOpen()) video.dnb.dialog.close(); // 열려 있던 문항은 닫고 간다
+        video.seek(Math.max(0, seconds - 1));
+        video.play();
+        container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+
+      function row({ time, type, title, tags, seconds }) {
+        const tr = el('tr');
+        tr.append(el('td', 'time', time), el('td', '', type), el('td', '', title));
+        const actions = el('td');
+        for (const [label, kind] of tags) actions.append(el('span', `tag ${kind}`, label));
+        tr.append(actions);
+        const go = el('td');
+        const button = el('button', 'jump', '이동');
+        button.type = 'button';
+        button.addEventListener('click', () => jump(seconds));
+        go.append(button);
+        tr.append(go);
+        return tr;
+      }
+
+      fetch('./h5p/content/content.json')
+        .then((res) => res.json())
+        .then(({ interactiveVideo: iv }) => {
+          const body = document.getElementById('timeline');
+          const sorted = [...iv.assets.interactions].sort((a, b) => a.duration.from - b.duration.from);
+          for (const it of sorted) {
+            const tags = [[it.displayType === 'poster' ? '영상 위에 펼침' : '버튼', '']];
+            tags.push(it.pause ? ['영상 멈춤', 'plain'] : ['계속 재생', 'plain']);
+            if (it.adaptivity?.wrong?.seekTo !== undefined) {
+              tags.push([`오답이면 ${clock(it.adaptivity.wrong.seekTo)} 로`, 'branch']);
+            }
+            body.append(
+              row({
+                time: `${clock(it.duration.from)} ~ ${clock(it.duration.to)}`,
+                type: TYPES[it.action.library.split(' ')[0]] ?? it.action.library,
+                title: it.action.metadata?.title ?? '',
+                tags,
+                seconds: it.duration.from,
+              }),
+            );
+          }
+          for (const end of iv.assets.endscreens ?? []) {
+            body.append(
+              row({
+                time: clock(end.time),
+                type: '제출 화면',
+                title: '문항별 점수와 답안 제출',
+                tags: [['영상 멈춤', 'plain']],
+                seconds: end.time,
+              }),
+            );
+          }
+        });
+    </script>
+  </body>
+</html>
