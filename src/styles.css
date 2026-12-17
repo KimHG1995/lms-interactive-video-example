@@ -364,6 +364,8 @@ button {
 }
 table {
   width: 100%;
+  /* 좁은 화면에서는 칸을 한 글자 폭으로 찌그러뜨리지 않고 옆으로 민다 */
+  min-width: 540px;
   border-collapse: collapse;
   font-size: 13px;
 }
@@ -423,6 +425,24 @@ tr:last-child td {
 .jump:disabled {
   background: var(--disabled-grey);
   cursor: not-allowed;
+}
+
+/* 문제 은행에서 뽑은 구성: 출제 번호와 다시 뽑기 */
+.draw {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 12px 0 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+.draw strong {
+  font-variant-numeric: tabular-nums;
+}
+.draw small {
+  color: var(--home-grey);
+  font-size: 13px;
 }
 
 /* xAPI 기록 */

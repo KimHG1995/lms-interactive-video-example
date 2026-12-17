@@ -5,6 +5,9 @@ vendor/
 public/h5p/
 public/player/
 public/*.h5p
+public/lesson.json
 .DS_Store
 # 글꼴 파일은 저장소에 넣지 않는다. 없으면 시스템 글꼴로 보인다.
 public/fonts/
+# 공개하지 않는 콘텐츠 묶음 (영상, 문항). LMS_PACK=private/이름 으로 빌드한다 (scripts/pack.mjs).
+private/

@@ -20,8 +20,21 @@ export const meta = {
   mainLibrary: 'H5P.InteractiveVideo',
   license: 'U',
   licenseExtras: '영상: "Berry Smoothie" by Joanna Siemek, CC BY 3.0, https://vimeo.com/68264542',
+  // 영상. from 은 이 폴더 기준 경로, to 는 패키지의 content/ 안에서 쓸 이름
+  video: { from: '../vendor/video/berry-smoothie.mp4', to: 'videos/berry-smoothie.mp4' },
   // h5p-content/ 에서 패키지의 content/ 로 그대로 복사할 파일
   contentAssets: [{ from: 'captions.ko.vtt', to: 'videos/captions.ko.vtt' }],
+  // 미리보기 화면(src/App.tsx)에 적을 글. 몇 교시 몇 차시인지는 실제 서비스에서 LMS 가 내려 주는 값이다.
+  lesson: {
+    order: '1교시 1차시',
+    credit: {
+      text: '영상: “Berry Smoothie” by Joanna Siemek',
+      links: [
+        { label: 'CC BY 3.0', href: 'https://creativecommons.org/licenses/by/3.0/' },
+        { label: 'vimeo.com/68264542', href: 'https://vimeo.com/68264542' },
+      ],
+    },
+  },
 };
 
 // 영상 출처 표기. 플레이어 아래 "Rights of use" 버튼에 나온다.
@@ -255,7 +268,7 @@ export async function createContent(h) {
             },
           ],
         },
-        files: [{ path: 'videos/berry-smoothie.mp4', mime: 'video/mp4', copyright: videoCopyright }],
+        files: [{ path: meta.video.to, mime: 'video/mp4', copyright: videoCopyright }],
       },
       assets: {
         interactions,

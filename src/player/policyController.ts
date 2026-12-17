@@ -3,7 +3,7 @@
 //   1. H5P 인스턴스: preventSkippingMode 와 탐색 막대(jQuery UI 슬라이더), 문항의 채점 여부
 //   2. iframe 안의 CSS: 숨길 버튼과 배속 항목
 //   3. <video> 요소: 화면 조작을 우회한 탐색, 배속 변경, 문제 건너뛰기를 되돌린다 (seekGuard, answerGate)
-import { GATE_SLACK, pendingItem } from './answerGate.ts';
+import { GATE_SLACK, GRADED_VERBS, pendingItem } from './answerGate.ts';
 import { type PlayerPolicy, hiddenRates, skippingModeOf } from './policy.ts';
 import { createSeekGuard } from './seekGuard.ts';
 import type { BlockedAttempt, H5PInteraction, InteractiveVideoInstance, Progress } from './types.ts';
@@ -39,7 +39,6 @@ body[data-lms-solutions="off"] .h5p-question-show-solution { display: none !impo
 
 /** 풀지 않은 문제를 두고 재생하거나 지나치려 할 때 영상 위에 띄우는 문구 */
 const ANSWER_FIRST = '문제를 풀어야 재생할 수 있습니다.';
-const GRADED_VERBS = ['answered', 'completed'];
 
 export interface PolicyController {
   update(policy: PlayerPolicy): void;

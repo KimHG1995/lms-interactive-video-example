@@ -1,7 +1,7 @@
 // 미리보기 화면. 실제 수강 화면(위쪽 제목 막대, 영상, 그 아래 안내)의 모양을 따르고,
 // 예제 확인용 패널(플레이어 제어, 점수, xAPI 기록, 문항 구성)을 덧붙였다.
 // 자체 서비스에 넣을 때 필요한 것은 player/ 폴더뿐이고, demo/ 는 이 화면을 위한 것이다.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { EventLog, type LogEntry } from './demo/EventLog.tsx';
 import { LessonNotes } from './demo/LessonNotes.tsx';
@@ -11,18 +11,19 @@ import { PolicyPanel } from './demo/PolicyPanel.tsx';
 import { ScoreCard } from './demo/ScoreCard.tsx';
 import { H5P_DOWNLOAD_URL, SOURCE_URL } from './demo/site.ts';
 import { TimelineTable } from './demo/TimelineTable.tsx';
-import { useLessonContent } from './demo/useLessonContent.ts';
+import { EMPTY_LESSON, EMPTY_PAGE, type LessonPage, toLesson, useLessonSource } from './demo/useLessonContent.ts';
 import { EMPTY_BOARD, type XapiStatement, addToBoard, describeStatement } from './demo/xapi.ts';
 import { InteractiveVideoPlayer, type PlayerHandle } from './player/InteractiveVideoPlayer.tsx';
 import { type PlayerPolicy, parsePolicy, serializePolicy } from './player/policy.ts';
-import type { BlockedAttempt, Progress } from './player/types.ts';
+import type { BlockedAttempt, Progress, Suspicion } from './player/types.ts';
+import { applyDraw, drawQuiz, newSeed, parseSeed, seededRandom } from './quiz/draw.ts';
 
-// scripts/build-h5p.mjs 가 public/ 아래에 만들어 둔 폴더
+// scripts/build-h5p.mjs 가 public/ 아래에 만들어 둔 것
 const H5P_PATH = './h5p';
 const PLAYER_PATH = './player';
+// 차시, 영상 출처, 문제 은행. 제목과 소개는 H5P 콘텐츠에서 읽는다.
+const LESSON_URL = './lesson.json';
 const MAX_LOG = 200;
-// 몇 교시 몇 차시인지는 실제 서비스에서 LMS 가 내려 주는 값이다. 제목은 H5P 콘텐츠에서 읽는다.
-const LESSON_ORDER = '1교시 1차시';
 // 글꼴 파일은 public/fonts/ 에 둔다. 없으면 시스템 글꼴로 보인다.
 const PLAYER_THEME = playerTheme(new URL('./fonts/pretendard/PretendardVariable.woff2', document.baseURI).href);
 
@@ -32,14 +33,19 @@ const JUMP_NOTES: Record<PlayerPolicy['seek'], string> = {
   locked: '탐색이 잠겨 있어 이동할 수 없습니다.',
 };
 
-function Credits({ className }: { className: string }) {
+function Credits({ className, credit }: { className: string; credit: LessonPage['credit'] }) {
   return (
     <footer className={className}>
-      <p>
-        영상: “Berry Smoothie” by Joanna Siemek,{' '}
-        <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>,{' '}
-        <a href="https://vimeo.com/68264542">vimeo.com/68264542</a>
-      </p>
+      {credit && (
+        <p>
+          {credit.text}
+          {credit.links.map((link) => (
+            <span key={link.href}>
+              , <a href={link.href}>{link.label}</a>
+            </span>
+          ))}
+        </p>
+      )}
       <p>
         플레이어: <a href="https://github.com/tunapanda/h5p-standalone">h5p-standalone</a>, 콘텐츠 유형: H5P
         Interactive Video, 글꼴: <a href="https://github.com/orioncactus/pretendard">Pretendard</a> (SIL OFL 1.1)
@@ -53,31 +59,53 @@ function Credits({ className }: { className: string }) {
   );
 }
 
+// 다른 화면 안에 넣어 띄운 것이면 보는 사람이 이 페이지의 주소를 고칠 수 없다.
+const ADDRESSABLE = window.self === window.top;
+
 export function App() {
   const [policy, setPolicy] = useState(() => parsePolicy(window.location.search));
+  // 출제 번호. 주소에 ?seed=번호 가 있으면 그 구성으로 고정하고, 없으면 열 때마다 새로 뽑는다.
+  const [draw, setDraw] = useState(() => {
+    const pinned = parseSeed(window.location.search);
+    return { seed: pinned ?? newSeed(), pinned: pinned !== null };
+  });
   const [progress, setProgress] = useState<Progress | null>(null);
   const [blocked, setBlocked] = useState<BlockedAttempt[]>([]);
+  const [suspicions, setSuspicions] = useState<Suspicion[]>([]);
   const [board, setBoard] = useState(EMPTY_BOARD);
   const [entries, setEntries] = useState<LogEntry[]>([]);
   const player = useRef<PlayerHandle>(null);
   const stage = useRef<HTMLDivElement>(null);
   const nextId = useRef(0);
-  const lesson = useLessonContent(H5P_PATH);
-  const heading = lesson.title ? `[${LESSON_ORDER}] ${lesson.title}` : '';
+  const source = useLessonSource(H5P_PATH, LESSON_URL);
+  const page = source?.page ?? EMPTY_PAGE;
+  const pool = page.pool;
+  // 문제 은행이 있으면 구간마다 하나씩 뽑아 content.json 의 문항과 바꿔 끼운다. 없으면 패키지의 문항 그대로다.
+  const content = useMemo(() => {
+    if (!source) return null;
+    if (!source.page.pool) return source.content;
+    return applyDraw(source.content, source.page.pool, drawQuiz(source.page.pool, seededRandom(draw.seed)));
+  }, [source, draw.seed]);
+  const lesson = useMemo(() => (content ? toLesson(content) : EMPTY_LESSON), [content]);
+  const heading = lesson.title ? [page.order && `[${page.order}]`, lesson.title].filter(Boolean).join(' ') : '';
+  useEffect(() => {
+    if (lesson.title) document.title = `${lesson.title}, LMS 인터랙티브 비디오 예제`;
+  }, [lesson.title]);
   const notes = buildLessonNotes(policy, {
     duration: progress?.duration || lesson.endTime,
     questionTypes: lesson.rows.filter((row) => row.scored).map((row) => row.type),
   });
 
   // 고른 정책을 주소에 남겨서, 같은 설정으로 여는 링크를 그대로 공유할 수 있게 한다.
+  // 출제 번호는 주소로 고정해 연 경우에만 남긴다. 늘 남기면 새로 고쳐도 같은 문제가 나온다.
   useEffect(() => {
-    const query = serializePolicy(policy);
+    const query = [serializePolicy(policy), draw.pinned ? `seed=${draw.seed}` : ''].filter(Boolean).join('&');
     try {
       window.history.replaceState(null, '', query ? `?${query}` : window.location.pathname);
     } catch {
       // 주소를 바꿀 수 없는 틀(sandbox) 안에서는 건너뛴다. 정책은 화면에서 그대로 바뀐다.
     }
-  }, [policy]);
+  }, [policy, draw]);
 
   // 플레이어 안쪽의 오른쪽 버튼 메뉴는 컴포넌트가 막는다. 수강 화면의 나머지는 화면 쪽에서 같은 플래그로 막는다.
   useEffect(() => {
@@ -100,6 +128,18 @@ export function App() {
   const handleBlocked = useCallback((attempt: BlockedAttempt) => {
     setBlocked((current) => [...current, attempt]);
   }, []);
+  const handleSuspicion = useCallback((suspicion: Suspicion) => {
+    setSuspicions((current) => [...current, suspicion]);
+  }, []);
+  // 다시 뽑으면 플레이어를 새로 만들고, 지금까지의 진도와 기록도 처음으로 돌린다.
+  const redraw = () => {
+    setDraw({ seed: newSeed(), pinned: false });
+    setProgress(null);
+    setBlocked([]);
+    setSuspicions([]);
+    setBoard(EMPTY_BOARD);
+    setEntries([]);
+  };
 
   const canJump = (seconds: number) =>
     policy.seek === 'free' ||
@@ -128,22 +168,33 @@ export function App() {
         </header>
 
         <div className="video-area" ref={stage}>
-          <InteractiveVideoPlayer
-            ref={player}
-            className="player"
-            h5pPath={H5P_PATH}
-            playerPath={PLAYER_PATH}
-            policy={policy}
-            frame={false}
-            frameCss={PLAYER_THEME}
-            onXapi={handleXapi}
-            onProgress={setProgress}
-            onBlocked={handleBlocked}
-          />
+          {content && (
+            <InteractiveVideoPlayer
+              key={pool ? draw.seed : 'fixed'}
+              ref={player}
+              className="player"
+              h5pPath={H5P_PATH}
+              playerPath={PLAYER_PATH}
+              content={pool ? content : undefined}
+              policy={policy}
+              frame={false}
+              frameCss={PLAYER_THEME}
+              onXapi={handleXapi}
+              onProgress={setProgress}
+              onBlocked={handleBlocked}
+              onSuspicion={handleSuspicion}
+            />
+          )}
         </div>
 
         <div className="scroll-area">
-          <LessonNotes heading={heading} intro={lesson.intro} notes={notes} blocked={blocked} />
+          <LessonNotes
+            heading={heading}
+            intro={lesson.intro}
+            notes={notes}
+            blocked={blocked}
+            suspicionCount={suspicions.length}
+          />
 
           <aside className="tools">
             <div className="tools-head">
@@ -155,16 +206,36 @@ export function App() {
               )}
               <p>실제 수강 화면에는 없는 확인용 패널입니다.</p>
             </div>
-            <PolicyPanel policy={policy} onChange={setPolicy} progress={progress} blocked={blocked} />
+            <PolicyPanel
+              policy={policy}
+              onChange={setPolicy}
+              progress={progress}
+              blocked={blocked}
+              suspicions={suspicions}
+            />
             <ScoreCard board={board} />
             <EventLog entries={entries} onClear={() => setEntries([])} />
           </aside>
 
-          <TimelineTable rows={lesson.rows} canJump={canJump} onJump={jump} note={jumpNote} />
-          <Credits className="credits narrow-only" />
+          <TimelineTable
+            rows={lesson.rows}
+            draw={
+              pool && {
+                seed: draw.seed,
+                slots: pool.slots.length,
+                questions: pool.slots.reduce((sum, slot) => sum + slot.variants.length, 0),
+                addressable: ADDRESSABLE,
+                onRedraw: redraw,
+              }
+            }
+            canJump={canJump}
+            onJump={jump}
+            note={jumpNote}
+          />
+          <Credits className="credits narrow-only" credit={page.credit} />
         </div>
       </div>
-      <Credits className="credits wide-only" />
+      <Credits className="credits wide-only" credit={page.credit} />
     </div>
   );
 }

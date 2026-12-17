@@ -6,8 +6,9 @@ import {
   type SeekMode,
   serializePolicy,
 } from '../player/policy.ts';
-import type { BlockedAttempt, Progress } from '../player/types.ts';
+import type { BlockedAttempt, Progress, Suspicion } from '../player/types.ts';
 import { clock } from './format.ts';
+import { describeSuspicion } from './suspicionText.ts';
 
 const SEEK_LABELS: Record<SeekMode, { label: string; hint: string }> = {
   free: { label: '자유', hint: '어디로든 이동' },
@@ -21,6 +22,7 @@ interface Props {
   onChange: (policy: PlayerPolicy) => void;
   progress: Progress | null;
   blocked: BlockedAttempt[];
+  suspicions: Suspicion[];
 }
 
 function describeBlocked(attempt: BlockedAttempt): string {
@@ -66,10 +68,11 @@ function Toggle({ label, hint, checked, onChange }: ToggleProps) {
   );
 }
 
-export function PolicyPanel({ policy, onChange, progress, blocked }: Props) {
+export function PolicyPanel({ policy, onChange, progress, blocked, suspicions }: Props) {
   const set = (patch: Partial<PlayerPolicy>) => onChange({ ...policy, ...patch });
   const query = serializePolicy(policy);
   const last = blocked.at(-1);
+  const lastSuspicion = suspicions.at(-1);
 
   return (
     <section className="card">
@@ -148,6 +151,12 @@ export function PolicyPanel({ policy, onChange, progress, blocked }: Props) {
           checked={policy.pauseWhenHidden}
           onChange={(pauseWhenHidden) => set({ pauseWhenHidden })}
         />
+        <Toggle
+          label="자동 조작 의심 기록"
+          hint="스크립트 클릭, 경로 없는 클릭, 너무 빠른 채점을 기록 (막지는 않음)"
+          checked={policy.detectAutomation}
+          onChange={(detectAutomation) => set({ detectAutomation })}
+        />
       </fieldset>
 
       <fieldset className="choices">
@@ -173,6 +182,16 @@ export function PolicyPanel({ policy, onChange, progress, blocked }: Props) {
         <div>
           <dt>막은 조작</dt>
           <dd>{last ? `${blocked.length}회. 마지막: ${describeBlocked(last)}` : '없음'}</dd>
+        </div>
+        <div>
+          <dt>의심 기록</dt>
+          <dd>
+            {!policy.detectAutomation && suspicions.length === 0
+              ? '꺼짐'
+              : lastSuspicion
+                ? `${suspicions.length}건. 마지막: ${describeSuspicion(lastSuspicion)}`
+                : '없음'}
+          </dd>
         </div>
         <div>
           <dt>주소 플래그</dt>

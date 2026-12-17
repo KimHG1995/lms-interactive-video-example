@@ -43,6 +43,7 @@ Node 22.18 이상, `zip` 과 `unzip` 명령이 필요합니다 (macOS, Linux 기
 | `public/h5p/` | 같은 패키지를 풀어 놓은 폴더. 플레이어가 이 폴더를 직접 읽음 |
 | `public/h5p/content/content.json` | 최종 콘텐츠 정의. 다른 콘텐츠를 만들 때 참고할 실제 형태 |
 | `public/player/` | h5p-standalone 이 iframe 안에 싣는 H5P 코어 |
+| `public/lesson.json` | 미리보기 화면에 적을 글(차시, 영상 출처)과 문제 은행 |
 | `dist/site/` | 위의 것들과 React 앱을 묶은 정적 사이트 |
 
 `dist/site/` 는 통째로 정적 사이트라 아무 정적 호스팅에나 올릴 수 있습니다.
@@ -81,6 +82,53 @@ Node 22.18 이상, `zip` 과 `unzip` 명령이 필요합니다 (macOS, Linux 기
 그 밖에 구간 책갈피 6개, 한국어 자막 트랙 (WebVTT), 영상 출처 표기, 화면 문자열 한국어화가 들어 있습니다.
 만점은 14점입니다.
 
+## 문제 은행과 무작위 출제
+
+구간마다 문제를 여럿 준비해 두면, 화면을 열 때마다(새로 고칠 때마다) 구간에서 하나씩 뽑아 냅니다.
+같은 내용을 객관식, 참/거짓, 빈칸 채우기, 끌어다 놓기처럼 유형을 바꿔 만들어 두면 문제도 푸는 방식도 매번 달라집니다.
+저장소에 든 과일 예제에는 문제 은행이 없어 늘 같은 문항이 나옵니다. 묶음의 `content.mjs` 에 `createPool` 을 두면 켜집니다.
+
+```js
+// content.mjs
+export async function createPool(h) {
+  const place = { duration: { from: 28, to: 31 }, x: 5, y: 40, displayType: 'button', pause: true, label: '<p>문제 1</p>' };
+  return {
+    slots: [
+      {
+        id: 'definition', // 구간 이름
+        variants: [
+          // 이 가운데 하나가 나온다. 하나하나는 interactions 에 넣는 것과 같은 모양이다.
+          { ...place, action: await h.sub('H5P.MultiChoice', 'a-choice', '뜻 고르기', { /* ... */ }) },
+          { ...place, action: await h.sub('H5P.TrueFalse', 'a-true-false', '맞는 설명인가', { /* ... */ }) },
+          { ...place, action: await h.sub('H5P.Blanks', 'a-blanks', '낱말 쓰기', { /* ... */ }) },
+        ],
+      },
+      // 구간을 더 둔다
+    ],
+  };
+}
+```
+
+- **뽑는 규칙** (`src/quiz/draw.ts`): 구간마다 하나. 한 번에 같은 유형(H5P 라이브러리)이 되도록 겹치지 않게,
+  고를 유형이 적은 구간부터 정합니다. 유형이 모자라면 가장 덜 나온 유형부터 씁니다.
+- **출제 번호**: 뽑기는 번호(seed)로 정해집니다. 주소에 `?seed=482913` 을 붙이면 같은 구성으로 열리고,
+  없으면 열 때마다 새 번호를 씁니다. 미리보기의 "문항 구성" 에 이번 번호와 "다시 뽑기" 단추가 있습니다.
+- **빌드**: `scripts/build-h5p.mjs` 가 문제 은행을 `public/lesson.json` 에 담습니다. 패키지(`content.json`, `.h5p`)에는
+  구간마다 첫 번째 문제를 넣습니다. 무작위 출제를 모르는 LMS 에 올리면 이 구성으로 나옵니다.
+- **플레이어**: 화면이 뽑은 문항으로 `content.json` 의 해당 문항을 바꿔 끼워(`applyDraw`) 컴포넌트의 `content` 로
+  넘깁니다. 문제 은행에 없는 인터랙션(안내 팝업 등)은 그대로 둡니다.
+
+알아 둘 점입니다.
+
+- 뽑힌 유형에 따라 만점이 달라집니다 (끌어다 놓기는 빈칸 수, 단일 선택 묶음은 질문 수만큼).
+  성적에 쓸 때는 점수 대신 비율(`result.score.scaled`)로 맞추거나 구간마다 배점이 같은 문제끼리 묶으세요.
+- 문제 은행 전체가 정답과 함께 브라우저로 내려옵니다 (H5P 콘텐츠가 원래 그렇습니다).
+  실제 서비스에서는 서버가 뽑아서 그 응시에 낸 문제를 기록하고, 뽑힌 문항만 든 `content.json` 을 내려 주는 편이 맞습니다.
+  `drawQuiz`, `applyDraw` 는 화면이 없는 순수 함수라 서버에서 그대로 쓸 수 있고, 그때는 h5p-standalone 의
+  `contentJsonPath` 를 그 주소로 두면 됩니다. 이어 보기(상태 저장)를 붙인다면 같은 번호로 다시 뽑아야 합니다.
+- h5p-standalone 은 문항 내용을 `content.json` 주소에서 `fetch` 로만 읽습니다. 그래서 `content` 를 넘기면
+  컴포넌트가 플레이어를 만드는 동안만 그 요청 하나의 응답을 바꿔 줍니다 (`src/player/contentOverride.ts`).
+
 ## 플레이어 제어
 
 건너뛰기나 지나친 배속, 문제 건너뛰기 같은 부정 수강을 막을 때 켜는 플래그입니다.
@@ -100,6 +148,7 @@ Node 22.18 이상, `zip` 과 `unzip` 명령이 필요합니다 (macOS, Linux 기
 | `retry` | `retry` | `1` (기본), `0` | 채점 뒤의 "다시 시도" 버튼. 끄면 한 번만 풀 수 있음 |
 | `solutions` | `solutions` | `1` (기본), `0` | 채점 뒤의 "해답 보기" 버튼 |
 | `contextMenu` | `menu` | `1` (기본), `0` | 플레이어 위의 마우스 오른쪽 버튼 메뉴. 끄면 조작 막대와 문항 창에서도 막음 |
+| `detectAutomation` | `auto` | `0` (기본), `1` | 자동 조작으로 의심되는 입력을 기록. 막지는 않고 `onSuspicion` 으로 알림 |
 
 기본값은 아무것도 막지 않습니다. PIP(화면 속 화면)와 영상 화면 위의 오른쪽 버튼 메뉴는 플래그가 아닙니다.
 H5P 의 영상 플레이어가 늘 막습니다.
@@ -149,6 +198,31 @@ H5P 의 영상 플레이어가 늘 막습니다.
 
 구간은 브라우저가 적어 두는 `video.played` 를 모은 것입니다. 배속으로 봐도 재생한 구간은 그대로 셉니다.
 
+### 자동 조작 의심 기록
+
+`detectAutomation` 을 켜면 플레이어 안의 입력을 지켜보다가, 사람이 직접 한 것이 아닐 수 있는 입력을
+`onSuspicion` 으로 알립니다 (`src/player/suspicion.ts`, `suspicionWatch.ts`). 막지는 않습니다.
+
+| `kind` | 무엇을 보는가 | 걸리는 예 |
+| --- | --- | --- |
+| `webdriver` | 브라우저가 자동화 도구로 조종되고 있다고 스스로 밝힘 (`navigator.webdriver`). 켤 때 한 번 | Selenium, Playwright, Puppeteer 기본 설정 |
+| `scripted` | 스크립트가 만든 클릭 (`isTrusted` 가 `false`) | 콘솔이나 확장 프로그램의 `element.click()` |
+| `pathless` | 마우스가 오는 경로 없이 한 번에 건너뛰어 와서 누른 클릭 | 좌표로 누르는 원격 조종 도구, 화면을 보고 누르는 AI 에이전트 |
+| `fast-answer` | 문제가 보이고 1.5초 안에 채점 (`value` 는 걸린 ms) | 문제를 읽지 않고 답을 넣는 스크립트 |
+| `regular-answers` | 세 문제 이상을 0.25초 차이 안의 같은 시간에 풂 (`value` 는 시간 차이 ms) | 정해진 간격으로 도는 매크로 |
+
+기록에는 그때의 재생 위치(`at`)와 누른 대상의 이름(`target`)이 함께 옵니다.
+키보드로 단추를 누르면 H5P 가 그 키 입력을 받아 스스로 `click()` 을 냅니다. 방금 한 입력에 딸려 나온
+스크립트 클릭은 그래서 넘깁니다. 손가락과 펜, 키보드로 누른 것은 경로를 따지지 않습니다.
+
+어림짐작이라는 점을 감안해야 합니다.
+
+- 사람이 걸릴 수 있습니다. 음성 제어나 스위치 제어 같은 보조 기기, 터치패드의 탭, 원격 데스크톱은 경로 없이 누릅니다.
+  그래서 판정이 아니라 **참고 자료**입니다. 한 건으로 불이익을 주지 말고, 서버에서 시청 시간, 응답 시간과 함께 보세요.
+- 사람처럼 경로를 만들어 움직이고 뜸을 들이는 자동 조작은 걸리지 않습니다. 브라우저 안의 검사는 모두 그렇듯
+  스크립트를 고치면 끌 수도 있습니다.
+- 입력을 지켜보는 기능이므로 수강생에게 알려야 합니다. 미리보기 화면은 켜면 "기기 조작시 주의!" 에 문구를 넣습니다.
+
 ### 한계
 
 - 전부 브라우저 안에서 도는 검사라 **억제 수단**입니다. 스크립트를 고치면 우회할 수 있습니다.
@@ -192,21 +266,27 @@ src/player/               자체 서비스로 가져갈 부분
   seekGuard.ts                <video> 탐색 감시 (순수 로직)
   answerGate.ts               문제 풀이 확인 (순수 로직)
   watchLog.ts                 실제 시청 구간, 시청 시간, 시청률 (순수 로직)
+  suspicion.ts                자동 조작 의심 판단 (순수 로직)
+  suspicionWatch.ts           플레이어 안의 입력과 문항 상태를 그 판단에 전하기
   questionDialog.ts           문항 대화상자 손질 (단추 줄 고정, 화면이 바뀌어도 유지)
+  contentOverride.ts          화면에서 만든 문항 내용을 h5p-standalone 에 넘기기
   fullscreenFallback.ts       전체 화면 보완
+src/quiz/draw.ts          문제 은행에서 뽑기, 뽑은 문항을 콘텐츠에 끼우기 (순수 로직, 서버에서도 쓸 수 있음)
 src/demo/                 미리보기 화면 (수강 화면 모양의 안내, 제어 패널, 문항 구성표, 점수, xAPI 기록)
   lessonNotes.ts              안내 카드 문구를 정책에서 만드는 곳 (순수 로직)
-  useLessonContent.ts         content.json 에서 제목, 소개, 문항 목록 읽기
+  useLessonContent.ts         content.json, lesson.json 에서 제목, 소개, 문항 목록, 차시, 출처 읽기
 src/App.tsx               미리보기 화면 조립
-h5p-content/content.mjs   퀴즈 내용. 문항, 시점, 좌표를 여기서 고친다
+h5p-content/content.mjs   퀴즈 내용. 문항, 시점, 좌표, 영상 파일, 화면에 적을 차시와 출처를 여기서 고친다
 h5p-content/l10n-ko.mjs   버튼, 피드백 같은 화면 문자열 보정
 h5p-content/captions.ko.vtt  자막
 scripts/fetch-assets.mjs  외부 자산 내려받기
-scripts/build-h5p.mjs     패키지 조립과 .h5p 압축
+scripts/build-h5p.mjs     패키지 조립과 .h5p 압축, lesson.json 만들기
+scripts/pack.mjs          어느 콘텐츠 묶음을 읽고 어디에 만들지 (LMS_PACK)
 scripts/deploy-pages.mjs  dist/site 를 gh-pages 브랜치로 배포
 scripts/stage-artifact.mjs  재생에 필요한 파일만 추려 dist/artifact 에 담기
 vendor/                   내려받은 라이브러리와 영상 (git 제외)
 public/                   build-h5p 가 만든 것 (git 제외)
+private/                  공개하지 않는 콘텐츠 묶음. 결과도 이 안에만 만든다 (git 제외)
 dist/                     빌드 결과 (git 제외)
 ```
 
@@ -231,6 +311,10 @@ import { DEFAULT_POLICY } from './player/policy.ts';
   onBlocked={(attempt) => {
     // 정책 때문에 막거나 되돌린 조작 (감사 기록용)
   }}
+  onSuspicion={(suspicion) => {
+    // 자동 조작으로 의심되는 입력. policy.detectAutomation 이 켜져 있을 때만 불린다 (참고 기록용)
+  }}
+  // content={뽑은문항으로바꾼내용} // content.json 대신 쓸 내용. 바뀌면 플레이어를 다시 만든다
 />;
 ```
 
@@ -291,15 +375,38 @@ xAPI 문장을 받을 때 알아 둘 점입니다.
 
 | 바꿀 것 | 고칠 곳 |
 | --- | --- |
-| 영상 파일 | `vendor/video/` 의 mp4. 이름을 바꾸면 `scripts/build-h5p.mjs` 의 `VIDEO` 와 `content.mjs` 의 `files[].path` 도 함께 |
+| 영상 파일 | `content.mjs` 의 `meta.video` (`from` 은 `h5p-content/` 기준 경로, `to` 는 패키지 안의 이름) |
 | 문항, 시점, 책갈피, 제출 화면 시점 | `h5p-content/content.mjs` |
 | 제목, 시작 화면 소개 | `content.mjs` 의 `meta.title`, `startScreenOptions.shortStartDescription` |
 | 자막 | `h5p-content/captions.ko.vtt` |
-| 영상 출처 표기 | `content.mjs` 의 `videoCopyright`, `meta.licenseExtras`, `src/App.tsx` 의 `Credits` |
-| 교시, 차시 표기 | `src/App.tsx` 의 `LESSON_ORDER` |
+| 영상 출처 표기 | `content.mjs` 의 `videoCopyright`, `meta.licenseExtras`, `meta.lesson.credit` (화면 아래) |
+| 교시, 차시 표기 | `content.mjs` 의 `meta.lesson.order` |
+| 문제 은행 | `content.mjs` 의 `createPool` (위의 "문제 은행과 무작위 출제") |
 
 미리보기 화면의 제목 막대, "교육 내용" 카드(제목, 소개, 영상 길이, 문제 수와 유형), 문항 구성표는
 `content.json` 에서 읽으므로 따로 고칠 것이 없습니다. 필독사항과 조작 주의 문구는 영상이 아니라 정책을 따릅니다.
+
+### 공개하면 안 되는 영상과 문항
+
+저장소에 올리면 안 되는 영상이나 문항은 묶음을 따로 둡니다. `private/` 는 `.gitignore` 에 들어 있습니다.
+
+```text
+private/이름/
+  content.mjs   h5p-content/content.mjs 와 같은 모양 (meta, createContent, 필요하면 createPool)
+  lesson.mp4    meta.video.from 으로 가리키는 영상
+  .build/       빌드 결과 (public, site, artifact). 전부 이 안에만 만든다
+```
+
+환경 변수 `LMS_PACK` 으로 묶음을 고릅니다 (`scripts/pack.mjs`).
+
+```bash
+LMS_PACK=private/이름 pnpm dev        # 그 묶음으로 미리보기
+LMS_PACK=private/이름 pnpm artifact   # private/이름/.build/artifact/ 에 올릴 묶음 만들기
+```
+
+이렇게 만든 것은 `public/` 이나 `dist/site` 에 섞이지 않으므로 `pnpm pages` 로 배포되지 않습니다.
+다른 묶음에서는 `.h5p 내려받기` 단추와 저장소 링크가 기본으로 빠집니다. `meta.lesson.blurb` 를 적으면
+`pnpm artifact` 가 아티팩트 소개 글로 씁니다.
 
 ## 만들면서 확인한 동작
 
@@ -308,7 +415,14 @@ xAPI 문장을 받을 때 알아 둘 점입니다.
 - Interactive Video 의 내장 요약(`summary`)은 끝나기 몇 초 전에 버튼만 뜨고 영상을 멈추지 않아 놓치기 쉽습니다.
   그래서 요약도 일반 인터랙션으로 넣고 내장 요약은 비워 두었습니다.
 - 제출 화면 시점이 영상 끝에서 1초 안쪽이면 영상이 끝났을 때 뜹니다.
+- 문항의 `duration.to` 가 영상 길이를 초 단위로 내린 값을 넘으면, Interactive Video 가 그 문항의 구간을 길이는 둔 채
+  통째로 앞으로 당깁니다 (182.997초 영상에서 `{ from: 180, to: 183 }` 은 2:59 에 뜹니다).
+  영상 끝에 두는 문항은 `to` 를 그 값 이하로 적어야 적은 시각에 뜹니다.
+- 캡처 단계로 듣는 `pointerleave` 는 안쪽 요소를 떠날 때마다 불립니다 (번지지 않는 이벤트라도 캡처는 거칩니다).
+  문서 전체를 떠났는지는 `event.target` 으로 가려야 합니다.
 - 제출 화면은 문항을 하나라도 풀었을 때만 저절로 뜹니다. 하나도 안 풀었으면 조작 막대의 별 버튼으로 엽니다.
+- Vite 개발 서버는 `public/` 의 파일 목록을 기억해 둡니다. 서버를 띄워 둔 채 `pnpm h5p` 로 `public/` 을 다시 만들면
+  있는 파일인데도 `index.html` 을 내주는 일이 있고, 그러면 플레이어가 `library.json` 을 읽다 멈춥니다. 서버를 다시 띄우세요.
 - 자막 경계와 되돌아가기 시점이 정확히 겹치면 앞 자막이 지워지지 않고 남는 경우가 있어, 경계를 조금씩 띄웠습니다.
 - 자막 트랙이 있으면 플레이어가 첫 트랙을 기본으로 켭니다.
 - H5P 의 `EventDispatcher.off()` 는 iframe 쪽 `Function` 으로 `instanceof` 검사를 합니다. 바깥 창에서 만든 함수를
@@ -328,7 +442,8 @@ xAPI 문장을 받을 때 알아 둘 점입니다.
 
 ## 검증 범위
 
-- 단위 테스트 54개: 정책 읽고 쓰기, 탐색 감시, 문제 풀이 확인, 시청 구간 집계, 안내 문구 생성, xAPI 점수 집계.
+- 단위 테스트 88개: 정책 읽고 쓰기, 탐색 감시, 문제 풀이 확인, 시청 구간 집계, 안내 문구 생성, xAPI 점수 집계,
+  자동 조작 의심 판단, 문제 은행 뽑기, 문항 내용 넘기기.
 - 헤드리스 Chromium 으로 개발 서버와 배포용 빌드를 각각 돌려 확인한 것: 세 가지 탐색 방식, 탐색 막대와
   `video.currentTime` 직접 변경 차단, 배속 제한, 자막과 전체 화면 버튼 켜고 끄기, 전체 화면 들어가고 나오기,
   객관식 풀이와 점수판, 답안 제출, 주소 플래그, 모바일 폭.
@@ -342,9 +457,17 @@ xAPI 문장을 받을 때 알아 둘 점입니다.
 - 문항 대화상자: 375px 폭에서 "정답 확인" 단추가 스크롤 없이 보이는지, 가로와 세로를 오가도 문항과 고른 답,
   채점 결과가 남는지, 영상 위에 펼쳐지는 문항이 좁아지면 대화상자로 이어지는지, 전체 화면에서 나와도 열려 있는지.
   화면 크기는 창 크기를 바꿔 흉내 냈고, 실제 휴대폰을 돌려 보지는 못했습니다.
+- 자동 조작 의심 기록: 꺼 두면 아무것도 적지 않는지, 켜면 자동화 브라우저, 스크립트 클릭, 경로 없는 클릭,
+  1.5초 안의 채점을 적는지, 사람처럼 옮겨 가서 누른 클릭과 같은 자리를 다시 누른 클릭, 키보드 조작은 적지 않는지.
+  검사 도구가 Playwright 라 그 범위에서만 확인했습니다. 원격 조종 프로그램이나 화면을 보고 누르는 AI 에이전트가
+  실제로 걸리는지, 보조 기기를 쓰는 사람이 얼마나 걸리는지는 확인하지 못했습니다.
+- 문제 은행: 문제 은행이 있는 묶음(구간 4개, 문제 22개, 유형 5가지)으로 확인했습니다. 새로 고칠 때마다 구성이 바뀌는지,
+  한 번에 나오는 유형이 겹치지 않는지, `?seed=` 로 같은 구성이 다시 나오는지, "다시 뽑기" 뒤에 플레이어가 하나만 남는지,
+  22개 문제를 모두 영상에서 열어 정답을 넣으면 만점이 나오는지, 마지막 문제 뒤에 제출 화면이 뜨는지.
+  그 묶음은 공개하지 않는 영상이라 저장소에는 없습니다.
 - "다른 탭으로 가면 멈춤" 은 `visibilitychange` 를 흉내 내서 확인했습니다. 실제 탭 전환으로는 확인하지 못했습니다.
 - React 로 옮기기 전에 모든 문항의 정답과 오답 채점, 한글 입력, 마우스 끌어다 놓기를 확인했고,
-  콘텐츠(`content.json`)는 그때와 같습니다. 옮긴 뒤에는 객관식과 제출만 다시 풀어 보았습니다.
+  과일 예제의 문항은 그때와 같습니다. 옮긴 뒤에는 객관식과 제출만 다시 풀어 보았습니다.
 - Safari, Firefox 와 실제 LMS 에 `.h5p` 를 올려 보는 검증은 하지 않았습니다.
   패키지에는 편집기 의존 라이브러리까지 넣어, 라이브러리가 설치되지 않은 LMS 에서도 올라가도록 했습니다.
 

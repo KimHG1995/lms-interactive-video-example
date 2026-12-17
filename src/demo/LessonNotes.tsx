@@ -64,6 +64,8 @@ interface Props {
   intro: string;
   notes: LessonNotesText;
   blocked: BlockedAttempt[];
+  /** 자동 조작으로 의심되어 기록한 입력의 수 */
+  suspicionCount: number;
 }
 
 function Dashes({ lines }: { lines: string[] }) {
@@ -76,7 +78,7 @@ function Dashes({ lines }: { lines: string[] }) {
   );
 }
 
-export function LessonNotes({ heading, intro, notes, blocked }: Props) {
+export function LessonNotes({ heading, intro, notes, blocked, suspicionCount }: Props) {
   return (
     <div className="notes">
       <Note tone="lesson" icon={<BookIcon />} title="교육 내용">
@@ -102,6 +104,9 @@ export function LessonNotes({ heading, intro, notes, blocked }: Props) {
       <Note tone="warning" icon={<WarningIcon />} title="기기 조작시 주의!">
         <Dashes lines={notes.warnings} />
         {blocked.length > 0 && <p className="note-body blocked-count">지금까지 막은 조작 {blocked.length}회</p>}
+        {suspicionCount > 0 && (
+          <p className="note-body blocked-count">자동 조작으로 의심되어 기록한 입력 {suspicionCount}건</p>
+        )}
       </Note>
     </div>
   );

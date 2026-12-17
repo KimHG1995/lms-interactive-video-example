@@ -4,14 +4,17 @@
 import { H5P as H5PStandalone } from 'h5p-standalone';
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 
+import { serveContent } from './contentOverride.ts';
 import { type H5PCore, installFullscreenFallback } from './fullscreenFallback.ts';
 import { DEFAULT_POLICY, type PlayerPolicy } from './policy.ts';
 import { type PolicyController, attachPolicyController } from './policyController.ts';
 import { QUESTION_DIALOG_CSS, keepQuestionOpen } from './questionDialog.ts';
+import { type SuspicionWatch, attachSuspicionWatch } from './suspicionWatch.ts';
 import type {
   BlockedAttempt,
   InteractiveVideoInstance,
   Progress,
+  Suspicion,
   XapiStatement,
 } from './types.ts';
 
@@ -25,13 +28,20 @@ export interface InteractiveVideoPlayerProps {
   h5pPath: string;
   /** h5p-standalone 의 frame.bundle.js 와 styles/ 가 있는 폴더의 주소 */
   playerPath: string;
+  /**
+   * h5pPath 의 content/content.json 대신 쓸 내용 (예: 문제 은행에서 뽑은 문항으로 바꾼 것).
+   * 영상 같은 파일 경로는 그대로 h5pPath 의 content/ 기준이다. 바뀌면 플레이어를 다시 만들므로 같은 객체를 유지한다.
+   */
+  content?: unknown;
   /** 제어 정책. 재생 중에 바꿔도 플레이어를 다시 만들지 않고 적용한다. */
   policy?: PlayerPolicy;
   /** 문항을 풀 때마다 H5P 가 내보내는 xAPI 문장 */
   onXapi?: (statement: XapiStatement) => void;
   onProgress?: (progress: Progress) => void;
-  /** 정책 때문에 되돌린 조작 */
+  /** 정책 때문에 막거나 되돌린 조작 */
   onBlocked?: (attempt: BlockedAttempt) => void;
+  /** 자동 조작으로 의심되는 입력. policy.detectAutomation 이 켜져 있을 때만 불린다. */
+  onSuspicion?: (suspicion: Suspicion) => void;
   /** H5P 가 플레이어 아래에 붙이는 막대(이용 권한 버튼)를 보일지. 기본값은 보임 */
   frame?: boolean;
   /** iframe 안에 추가로 넣을 CSS. 바깥 화면에 맞춰 색과 글꼴을 바꿀 때 쓴다. */
@@ -81,10 +91,12 @@ function waitForInstance(
 export function InteractiveVideoPlayer({
   h5pPath,
   playerPath,
+  content,
   policy = DEFAULT_POLICY,
   onXapi,
   onProgress,
   onBlocked,
+  onSuspicion,
   frame = true,
   frameCss = '',
   ref,
@@ -93,12 +105,13 @@ export function InteractiveVideoPlayer({
   const containerRef = useRef<HTMLDivElement>(null);
   const instanceRef = useRef<InteractiveVideoInstance | null>(null);
   const controllerRef = useRef<PolicyController | null>(null);
+  const watchRef = useRef<SuspicionWatch | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
 
   // 콜백과 정책이 바뀌었다고 플레이어를 다시 만들지 않도록 최신 값을 ref 로 읽는다.
-  const latest = useRef({ policy, onXapi, onProgress, onBlocked });
+  const latest = useRef({ policy, onXapi, onProgress, onBlocked, onSuspicion });
   useEffect(() => {
-    latest.current = { policy, onXapi, onProgress, onBlocked };
+    latest.current = { policy, onXapi, onProgress, onBlocked, onSuspicion };
   });
 
   useEffect(() => {
@@ -114,17 +127,24 @@ export function InteractiveVideoPlayer({
       await Promise.resolve();
       if (cancelled) return;
 
-      await new H5PStandalone(host, {
-        h5pJsonPath: h5pPath,
-        frameJs: `${playerPath}/frame.bundle.js`,
-        frameCss: `${playerPath}/styles/h5p.css`,
-        frame,
-        copyright: frame,
-        fullScreen: true,
-        // 하위 문항의 문장은 여기에 ?subContentId=... 가 붙은 id 로 나온다.
-        xAPIObjectIRI: new URL(`${h5pPath}/`, document.baseURI).href,
-        translations: FRAME_TRANSLATIONS,
-      });
+      // 넘겨받은 내용이 있으면 h5p-standalone 이 content.json 을 읽는 동안만 그 요청에 대신 돌려준다.
+      const stopServing =
+        content === undefined ? undefined : serveContent(`${h5pPath}/content/content.json`, content);
+      try {
+        await new H5PStandalone(host, {
+          h5pJsonPath: h5pPath,
+          frameJs: `${playerPath}/frame.bundle.js`,
+          frameCss: `${playerPath}/styles/h5p.css`,
+          frame,
+          copyright: frame,
+          fullScreen: true,
+          // 하위 문항의 문장은 여기에 ?subContentId=... 가 붙은 id 로 나온다.
+          xAPIObjectIRI: new URL(`${h5pPath}/`, document.baseURI).href,
+          translations: FRAME_TRANSLATIONS,
+        });
+      } finally {
+        stopServing?.();
+      }
       if (cancelled) return;
 
       const core = window.H5P;
@@ -173,8 +193,15 @@ export function InteractiveVideoPlayer({
         onBlocked: (attempt) => latest.current.onBlocked?.(attempt),
       });
       cleanups.push(() => controller.destroy());
+      const watch = attachSuspicionWatch({
+        iframe,
+        instance,
+        onSuspicion: (suspicion) => latest.current.onSuspicion?.(suspicion),
+      });
+      cleanups.push(() => watch.destroy());
       instanceRef.current = instance;
       controllerRef.current = controller;
+      watchRef.current = watch;
       setStatus('ready');
     };
 
@@ -189,12 +216,15 @@ export function InteractiveVideoPlayer({
       for (const cleanup of cleanups.reverse()) cleanup();
       instanceRef.current = null;
       controllerRef.current = null;
+      watchRef.current = null;
       host.remove();
     };
-  }, [h5pPath, playerPath, frame]);
+  }, [h5pPath, playerPath, content, frame]);
 
   useEffect(() => {
-    if (status === 'ready') controllerRef.current?.update(policy);
+    if (status !== 'ready') return;
+    controllerRef.current?.update(policy);
+    watchRef.current?.update(policy.detectAutomation);
   }, [policy, status]);
 
   useEffect(() => {

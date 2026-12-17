@@ -1,28 +1,34 @@
-// h5p-content/content.mjs + vendor 의 라이브러리, 영상을 묶어 public/ 아래에 세 가지를 만든다.
+// h5p-content/content.mjs + vendor 의 라이브러리, 영상을 묶어 public/ 아래에 네 가지를 만든다.
 //   public/h5p/                     풀어 놓은 H5P 패키지 (h5p-standalone 이 그대로 읽는다)
-//   public/berry-smoothie-quiz.h5p  LMS 업로드용 패키지
+//   public/berry-smoothie-quiz.h5p  LMS 업로드용 패키지 (이름은 meta.slug 를 따른다)
 //   public/player/                  h5p-standalone 이 iframe 안에 싣는 H5P 코어 (frame.bundle.js, 스타일)
+//   public/lesson.json              미리보기 화면에 적을 글(차시, 출처)과 문제 은행
 // public/ 은 Vite 가 개발 서버에서 그대로 내주고, 빌드할 때 dist/site 로 복사한다.
+// LMS_PACK=폴더 를 주면 그 폴더의 묶음으로 그 폴더의 .build/public/ 에 만든다 (scripts/pack.mjs).
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
-import { createContent, meta } from '../h5p-content/content.mjs';
 import { l10nOverrides } from '../h5p-content/l10n-ko.mjs';
+import { resolvePack } from './pack.mjs';
 
 const run = promisify(execFile);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const pack = resolvePack(root);
+const SOURCE = pack.source;
+const { createContent, createPool, meta } = await import(pathToFileURL(path.join(SOURCE, 'content.mjs')).href);
 const VENDOR = path.join(root, 'vendor/hub-extracted');
-const VIDEO = path.join(root, 'vendor/video/berry-smoothie.mp4');
+// 영상은 묶음 폴더 기준 경로로 적는다. 패키지 안에서는 meta.video.to 의 이름을 쓴다.
+const VIDEO = path.resolve(SOURCE, meta.video.from);
 const PLAYER = path.join(root, 'node_modules/h5p-standalone/dist');
-const SOURCE = path.join(root, 'h5p-content');
-const PUBLIC = path.join(root, 'public');
+const PUBLIC = pack.publicDir;
 const PKG = path.join(PUBLIC, 'h5p');
 const PLAYER_OUT = path.join(PUBLIC, 'player');
-const H5P_FILE = path.join(PUBLIC, 'berry-smoothie-quiz.h5p');
+const H5P_FILE = path.join(PUBLIC, `${meta.slug}.h5p`);
+const LESSON_FILE = path.join(PUBLIC, 'lesson.json');
 
 const readJson = async (file) => JSON.parse(await readFile(file, 'utf8'));
 const exists = (p) => stat(p).then(() => true, () => false);
@@ -121,10 +127,28 @@ const helpers = {
 
 const content = await createContent(helpers);
 
-// ── 3. 의존성 계산
+// 문제 은행 (선택). 구간마다 낼 수 있는 문제를 여럿 두면, 화면이 열 때마다 구간에서 하나씩 뽑는다 (src/quiz/draw.ts).
+// 패키지(content.json, .h5p)에는 구간마다 첫 번째 문제를 넣는다. 무작위 출제를 모르는 LMS 에서는 이 구성으로 나온다.
+const pool = createPool ? await createPool(helpers) : null;
+if (pool) {
+  const seen = new Set();
+  for (const slot of pool.slots) {
+    if (slot.variants.length === 0) throw new Error(`문제 은행의 구간 "${slot.id}" 에 문제가 없습니다.`);
+    for (const variant of slot.variants) {
+      const id = variant.action.subContentId;
+      if (seen.has(id)) throw new Error(`문제 은행에 같은 문제가 두 번 들어 있습니다: ${variant.action.metadata?.title ?? id}`);
+      seen.add(id);
+    }
+  }
+  const interactions = content.interactiveVideo.assets.interactions;
+  interactions.push(...pool.slots.map((slot) => slot.variants[0]));
+  interactions.sort((a, b) => a.duration.from - b.duration.from);
+}
+
+// ── 3. 의존성 계산. 문제 은행의 문제는 무엇이 뽑힐지 모르므로 전부 센다.
 const mainLib = findLibrary(meta.mainLibrary);
 const used = new Set([mainLib.key]);
-JSON.stringify(content, (key, value) => {
+JSON.stringify([content, pool], (key, value) => {
   if (key === 'library' && typeof value === 'string') used.add(value);
   return value;
 });
@@ -165,7 +189,7 @@ const h5pJson = {
 };
 
 // ── 4. 패키지 폴더 조립
-for (const out of [PKG, PLAYER_OUT, H5P_FILE]) await rm(out, { recursive: true, force: true });
+for (const out of [PKG, PLAYER_OUT, H5P_FILE, LESSON_FILE]) await rm(out, { recursive: true, force: true });
 await mkdir(path.join(PKG, 'content/videos'), { recursive: true });
 const noDotfiles = (src) => !path.basename(src).startsWith('.');
 for (const key of packaged) {
@@ -174,7 +198,8 @@ for (const key of packaged) {
 }
 await writeFile(path.join(PKG, 'h5p.json'), `${JSON.stringify(h5pJson, null, 2)}\n`);
 await writeFile(path.join(PKG, 'content/content.json'), `${JSON.stringify(content, null, 2)}\n`);
-await cp(VIDEO, path.join(PKG, 'content/videos/berry-smoothie.mp4'));
+await mkdir(path.dirname(path.join(PKG, 'content', meta.video.to)), { recursive: true });
+await cp(VIDEO, path.join(PKG, 'content', meta.video.to));
 for (const asset of meta.contentAssets ?? []) {
   await cp(path.join(SOURCE, asset.from), path.join(PKG, 'content', asset.to));
 }
@@ -185,7 +210,15 @@ await run('zip', ['-r', '-D', '-X', '-q', H5P_FILE, '.', '-x', '.*', '-x', '*/.*
 // ── 6. 플레이어 틀 (iframe 안에서 도는 H5P 코어)
 await cp(PLAYER, PLAYER_OUT, { recursive: true, filter: noDotfiles });
 
+// ── 7. 미리보기 화면에 적을 글과 문제 은행. 패키지 밖에 둔다 (H5P 는 모르는 파일이다).
+await writeFile(LESSON_FILE, `${JSON.stringify({ ...meta.lesson, pool }, null, 2)}\n`);
+
 const { size } = await stat(H5P_FILE);
 console.log(`콘텐츠가 쓰는 라이브러리 ${used.size}개, 재생용 ${runtime.length}개, 패키지 포함 ${packaged.length}개`);
 console.log(`만듦: ${path.relative(root, H5P_FILE)} (${(size / 1e6).toFixed(1)} MB)`);
-console.log(`만듦: ${path.relative(root, PKG)}/, ${path.relative(root, PLAYER_OUT)}/`);
+console.log(`만듦: ${path.relative(root, PKG)}/, ${path.relative(root, PLAYER_OUT)}/, ${path.relative(root, LESSON_FILE)}`);
+if (pool) {
+  const total = pool.slots.reduce((sum, slot) => sum + slot.variants.length, 0);
+  const combos = pool.slots.reduce((product, slot) => product * slot.variants.length, 1);
+  console.log(`문제 은행: 구간 ${pool.slots.length}개, 문제 ${total}개, 조합 ${combos}가지`);
+}

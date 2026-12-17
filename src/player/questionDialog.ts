@@ -5,6 +5,7 @@
 //      Interactive Video 는 좁은 화면용 배치와 넓은 화면용 배치를 오갈 때, 그리고 전체 화면을 나갈 때
 //      대화상자를 닫는다. 문항을 열 때 재생 중이었다면 닫으면서 영상까지 다시 튼다.
 // Interactive Video 1.27, H5P.DragNBar 1.5 의 내부 이름에 기대고 있다.
+import { clickInternally } from './suspicionWatch.ts';
 import type { H5PInteraction, InteractiveVideoInstance } from './types.ts';
 
 export const QUESTION_DIALOG_CSS = `
@@ -80,7 +81,8 @@ export function keepQuestionOpen(instance: InteractiveVideoInstance): () => void
     // 대화상자의 위치와 크기는 열 때 정해지므로, 바뀐 배치에 맞게 H5P 가 다시 열게 한다.
     // 문항 인스턴스는 그대로라서 고른 답과 채점 결과가 남는다.
     instance.restoreTabIndexes?.();
-    if (question.isButton()) element(question)?.click();
+    const button = question.isButton() ? element(question) : undefined;
+    if (button) clickInternally(button);
     // 넓은 화면에서 영상 위에 펼쳐지는 문항은 내용이 그쪽으로 옮겨 갔다. 빈 대화상자만 닫는다.
     else if (dialog.isOpen()) dialog.close(true);
   };

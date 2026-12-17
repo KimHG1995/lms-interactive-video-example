@@ -1,6 +1,7 @@
 // H5P 쪽 객체 가운데 이 예제가 건드리는 부분만 적은 타입이다.
 // H5P Interactive Video 1.27, H5P.Video 1.6 기준이며 공식 타입 선언은 없다.
 import type { H5PCore } from './fullscreenFallback.ts';
+import type { SuspicionKind } from './suspicion.ts';
 import type { WatchSummary } from './watchLog.ts';
 
 /** H5P.Video (HTML5 영상 처리기) */
@@ -25,6 +26,8 @@ export interface H5PInteraction {
   /** 이 문항이 마지막으로 낸 xAPI 동사. 채점하면 answered 나 completed 가 된다. */
   getLastXAPIVerb(): string | undefined;
   on(type: 'xAPI', listener: (event: { getVerb(): string }) => void): void;
+  /** 영상 위에 나타날 때 (단추든 펼친 문항이든) */
+  on(type: 'display', listener: () => void): void;
   /** 영상 위에 놓인 요소. 단추이거나, 넓은 화면에서 펼쳐 보이는 문항(poster)이다. 안 보일 때는 없다. */
   getElement(): JQueryish | undefined;
   /** 단추로 보이는지. 좁은 화면에서는 모든 문항이 단추가 되고, 누르면 대화상자로 열린다. */
@@ -71,6 +74,7 @@ export interface InteractiveVideoInstance {
   dnb?: {
     dialog?: {
       isOpen(): boolean;
+      on?(type: 'open' | 'close', listener: () => void): void;
       /** instant 가 true 면 사라지는 효과 없이 바로 닫는다 */
       close(instant?: boolean): void;
       /** 틀 높이에 맞춰 안쪽 높이 한도를 다시 잰다 (틀을 채우는 대화상자만) */
@@ -79,7 +83,18 @@ export interface InteractiveVideoInstance {
   };
 }
 
-export type { H5PCore, WatchSummary };
+export type { H5PCore, SuspicionKind, WatchSummary };
+
+/** 자동 조작으로 의심되어 기록한 입력. 막지는 않는다. */
+export interface Suspicion {
+  kind: SuspicionKind;
+  /** 그때의 재생 위치 (초) */
+  at: number;
+  /** 누른 대상 (scripted, pathless) */
+  target?: string;
+  /** 걸린 시간 또는 시간 차이, ms (fast-answer, regular-answers) */
+  value?: number;
+}
 
 export interface Score {
   raw: number;

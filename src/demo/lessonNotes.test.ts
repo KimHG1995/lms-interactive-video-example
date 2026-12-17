@@ -91,3 +91,14 @@ test('탐색, 배속, 문제 풀이를 제한하면 우회 조작을 되돌린�
   assert.ok(notes({ requireAnswer: true }).warnings.includes(reverted));
   assert.ok(!notes().warnings.includes(reverted));
 });
+
+test('자동 조작 의심 기록을 켜면 꼬리표와 주의 사항으로 알린다', () => {
+  const watched = notes({ detectAutomation: true });
+
+  assert.deepEqual(watched.badges, ['자동 조작 감시']);
+  assert.deepEqual(watched.warnings, [
+    'PIP(화면 속 화면) 모드 사용 불가',
+    '자동 조작 프로그램으로 의심되는 입력은 기록',
+  ]);
+  assert.ok(!notes().warnings.includes('자동 조작 프로그램으로 의심되는 입력은 기록'));
+});

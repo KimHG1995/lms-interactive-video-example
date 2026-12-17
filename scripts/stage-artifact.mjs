@@ -1,4 +1,5 @@
 // 파일 수와 형식에 제한이 있는 곳(Claude 아티팩트 등)에 올릴 묶음을 dist/artifact/ 에 만든다.
+// LMS_PACK=폴더 를 주면 그 묶음으로 그 폴더의 .build/artifact/ 에 만든다 (scripts/pack.mjs).
 //   - 앱은 소스 저장소 링크와 .h5p 내려받기 버튼을 뺀 채로 빌드한다.
 //   - public/ 에서는 재생에 실제로 쓰이는 파일만 고른다. 편집기용 라이브러리, 번역 파일, .h5p 압축본은 뺀다.
 // 먼저 `pnpm h5p` 로 public/ 을 만들어 두어야 한다.
@@ -9,15 +10,18 @@ import { fileURLToPath } from 'node:url';
 
 import { build } from 'vite';
 
+import { resolvePack } from './pack.mjs';
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const pub = path.join(root, 'public');
-const out = path.join(root, 'dist', 'artifact');
+const pack = resolvePack(root);
+const pub = pack.publicDir;
+const out = pack.artifactDir;
 
 const MAX_FILES = 256;
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 64 * 1024 * 1024;
-// 아티팩트 검색과 미리보기에 쓰이는 소개 글. 화면에 보이는 것만 적는다.
-const SEARCH_BLURB =
+// 아티팩트 검색과 미리보기에 쓰이는 소개 글. 화면에 보이는 것만 적는다. 묶음의 lesson.json 에 blurb 가 있으면 그것을 쓴다.
+const DEFAULT_BLURB =
   '과일 스무디 영상 위에 한국어 퀴즈가 뜨는 인터랙티브 비디오 예제입니다. ' +
   '영상을 재생하면 정해진 시점에 객관식, 참/거짓, 빈칸 채우기, 끌어다 놓기 문제가 나오고 점수와 xAPI 이벤트가 옆에 쌓입니다. ' +
   '오른쪽 패널에서 타임라인 탐색 잠금, 배속 제한, 자막, 전체 화면을 켜고 끌 수 있습니다. H5P Interactive Video 플레이어 데모.';
@@ -25,7 +29,7 @@ const SEARCH_BLURB =
 const ASSET_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.svg', '.mp3', '.wav', '.woff', '.woff2', '.ttf', '.otf']);
 
 if (!existsSync(path.join(pub, 'h5p', 'h5p.json'))) {
-  console.error('public/h5p/ 가 없습니다. 먼저 `pnpm h5p` 를 실행하세요.');
+  console.error(`${path.relative(root, pub)}/h5p/ 가 없습니다. 먼저 \`pnpm h5p\` 를 실행하세요.`);
   process.exit(1);
 }
 
@@ -86,7 +90,8 @@ async function keepNamedAssets(dir, scripts) {
 keep.add('player/frame.bundle.js');
 await keepCss('player/styles/h5p.css');
 
-// 3. 콘텐츠
+// 3. 콘텐츠와 화면에 적을 글, 문제 은행
+keep.add('lesson.json');
 keep.add('h5p/h5p.json');
 for (const rel of await walk('h5p/content')) keep.add(rel);
 
@@ -126,14 +131,14 @@ if (soundScript) {
   await writeFile(file, before.replace(pick, "'mp3'"));
 }
 
-// 7. index.html 에 소개 글을 넣는다.
+// 7. index.html 의 제목을 묶음의 제목으로 맞추고 소개 글을 넣는다.
 const indexFile = path.join(out, 'index.html');
-const html = await readFile(indexFile, 'utf8');
+const escapeHtml = (text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
+const pageTitle = `${(await readJson('h5p/h5p.json')).title}, LMS 인터랙티브 비디오 예제`;
+const html = (await readFile(indexFile, 'utf8')).replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(pageTitle)}</title>`);
 if (!html.includes('</title>')) throw new Error('index.html 에 <title> 이 없습니다.');
-await writeFile(
-  indexFile,
-  html.replace('</title>', `</title>\n    <meta name="claude:search" content="${SEARCH_BLURB}" />`),
-);
+const blurb = escapeHtml(String((await readJson('lesson.json')).blurb ?? DEFAULT_BLURB));
+await writeFile(indexFile, html.replace('</title>', `</title>\n    <meta name="claude:search" content="${blurb}" />`));
 
 // 8. 결과 확인
 const files = await (async function list(dir) {
@@ -147,11 +152,11 @@ const files = await (async function list(dir) {
 })(out);
 files.sort((a, b) => a.rel.localeCompare(b.rel));
 const total = files.reduce((sum, file) => sum + file.bytes, 0);
-await writeFile(path.join(root, 'dist', 'artifact-files.json'), JSON.stringify(files, null, 2));
+await writeFile(pack.artifactList, JSON.stringify(files, null, 2));
 
 const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 console.log(`라이브러리 ${libraries.size}개, 파일 ${files.length}개, ${mb(total)}`);
-console.log(`만듦: dist/artifact/, 목록: dist/artifact-files.json`);
+console.log(`만듦: ${path.relative(root, out)}/, 목록: ${path.relative(root, pack.artifactList)}`);
 const tooBig = files.filter((file) => file.bytes > MAX_FILE_BYTES);
 if (files.length > MAX_FILES || total > MAX_TOTAL_BYTES || tooBig.length) {
   console.error(

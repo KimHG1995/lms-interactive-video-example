@@ -19,6 +19,9 @@ export interface Pending<T> {
  */
 export const GATE_SLACK = 0.35;
 
+/** 문항을 채점했을 때 나오는 xAPI 동사. 오답이어도 나온다. */
+export const GRADED_VERBS: readonly string[] = ['answered', 'completed'];
+
 /**
  * 지금 시각에서 풀어야 하는 문항. 가장 이른 미응답 문항이 이미 나왔으면 그 문항을 돌려준다.
  * 막을 것이 없으면 null. 배속 재생 중에는 slack 을 배속만큼 넓혀서 넘긴다.

@@ -1,7 +1,8 @@
-// content.json 을 읽어 화면에 쓸 내용(제목, 소개, "문항 구성" 표)으로 바꾼다.
+// content.json 과 lesson.json 을 읽어 화면에 쓸 내용(제목, 소개, "문항 구성" 표, 차시, 출처)으로 바꾼다.
 // 영상과 문제를 바꾸면 h5p-content/ 만 고치면 되고, 화면 쪽 문구는 여기서 따라 바뀐다.
 import { useEffect, useState } from 'react';
 
+import type { PoolVariant, QuestionPool } from '../quiz/draw.ts';
 import { clock } from './format.ts';
 
 export interface TimelineRow {
@@ -26,22 +27,34 @@ export interface LessonContent {
   rows: TimelineRow[];
 }
 
-const EMPTY: LessonContent = { title: '', intro: '', endTime: 0, rows: [] };
+export const EMPTY_LESSON: LessonContent = { title: '', intro: '', endTime: 0, rows: [] };
 
-interface Interaction {
-  duration: { from: number; to: number };
-  displayType: 'button' | 'poster';
+/** content.json 의 인터랙션에서 화면이 읽는 부분 */
+interface Interaction extends PoolVariant {
+  displayType?: 'button' | 'poster';
   pause?: boolean;
-  action: { library: string; subContentId: string; metadata?: { title?: string } };
+  action: PoolVariant['action'] & { metadata?: { title?: string }; params?: { behaviour?: { type?: string } } };
   adaptivity?: { wrong?: { seekTo?: number } };
 }
 
-interface ContentJson {
+export interface ContentJson {
   interactiveVideo: {
     video?: { startScreenOptions?: { title?: string; shortStartDescription?: string } };
     assets: { interactions: Interaction[]; endscreens?: { time: number }[] };
   };
 }
+
+/** lesson.json. scripts/build-h5p.mjs 가 묶음의 meta.lesson 과 문제 은행으로 만든다. */
+export interface LessonPage {
+  /** 몇 교시 몇 차시인지. 예: 1교시 1차시 */
+  order: string;
+  /** 화면 아래에 적는 영상 출처 */
+  credit: { text: string; links: { label: string; href: string }[] } | null;
+  /** 문제 은행. 없으면 content.json 의 문항이 그대로 나온다. */
+  pool: QuestionPool | null;
+}
+
+export const EMPTY_PAGE: LessonPage = { order: '', credit: null, pool: null };
 
 /** 채점하지 않는 안내용 콘텐츠 유형 */
 const INFO_ONLY = new Set(['H5P.Text', 'H5P.Table', 'H5P.Link', 'H5P.Image', 'H5P.Audio', 'H5P.Nil', 'H5P.IVHotspot']);
@@ -67,10 +80,11 @@ function toRows({ interactiveVideo: { assets } }: ContentJson): TimelineRow[] {
       const seekTo = it.adaptivity?.wrong?.seekTo;
       if (seekTo !== undefined) tags.push({ label: `오답이면 ${clock(seekTo)} 로`, kind: 'branch' });
       const machineName = it.action.library.split(' ')[0] ?? it.action.library;
+      const multiple = machineName === 'H5P.MultiChoice' && it.action.params?.behaviour?.type === 'multi';
       return {
         key: it.action.subContentId,
         time: `${clock(it.duration.from)} ~ ${clock(it.duration.to)}`,
-        type: TYPES[machineName] ?? it.action.library,
+        type: multiple ? '객관식(복수 선택)' : (TYPES[machineName] ?? it.action.library),
         title: it.action.metadata?.title ?? '',
         tags,
         // 문항이 나오기 1초 전부터 보여 준다.
@@ -93,7 +107,7 @@ function toRows({ interactiveVideo: { assets } }: ContentJson): TimelineRow[] {
   return rows;
 }
 
-function toLesson(content: ContentJson): LessonContent {
+export function toLesson(content: ContentJson): LessonContent {
   const start = content.interactiveVideo.video?.startScreenOptions;
   return {
     title: start?.title ?? '',
@@ -103,19 +117,29 @@ function toLesson(content: ContentJson): LessonContent {
   };
 }
 
-export function useLessonContent(h5pPath: string): LessonContent {
-  const [lesson, setLesson] = useState(EMPTY);
+export interface LessonSource {
+  /** 패키지에 든 content.json 그대로 */
+  content: ContentJson;
+  page: LessonPage;
+}
+
+/** content.json 과 lesson.json 을 읽는다. 다 읽기 전에는 null. lesson.json 이 없으면 빈 값으로 둔다. */
+export function useLessonSource(h5pPath: string, lessonUrl: string): LessonSource | null {
+  const [source, setSource] = useState<LessonSource | null>(null);
   useEffect(() => {
     let cancelled = false;
-    fetch(`${h5pPath}/content/content.json`)
-      .then((response) => response.json() as Promise<ContentJson>)
-      .then((content) => {
-        if (!cancelled) setLesson(toLesson(content));
+    const content = fetch(`${h5pPath}/content/content.json`).then((response) => response.json() as Promise<ContentJson>);
+    const page = fetch(lessonUrl)
+      .then((response) => (response.ok ? (response.json() as Promise<Partial<LessonPage>>) : {}))
+      .catch(() => ({}));
+    Promise.all([content, page])
+      .then(([loadedContent, loadedPage]) => {
+        if (!cancelled) setSource({ content: loadedContent, page: { ...EMPTY_PAGE, ...loadedPage } });
       })
       .catch((error: unknown) => console.error(error));
     return () => {
       cancelled = true;
     };
-  }, [h5pPath]);
-  return lesson;
+  }, [h5pPath, lessonUrl]);
+  return source;
 }

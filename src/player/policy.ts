@@ -22,6 +22,8 @@ export interface PlayerPolicy {
   solutions: boolean;
   /** 플레이어 위에서 마우스 오른쪽 버튼 메뉴를 허용할지. 영상 화면 위는 H5P 가 늘 막는다. */
   contextMenu: boolean;
+  /** 자동 조작(스크립트, 원격 조종 도구)으로 의심되는 입력을 기록할지. 막지는 않고 onSuspicion 으로 알린다. */
+  detectAutomation: boolean;
 }
 
 export const DEFAULT_POLICY: PlayerPolicy = {
@@ -34,6 +36,7 @@ export const DEFAULT_POLICY: PlayerPolicy = {
   retry: true,
   solutions: true,
   contextMenu: true,
+  detectAutomation: false,
 };
 
 export const SEEK_MODES: readonly SeekMode[] = ['free', 'watched', 'locked'];
@@ -58,6 +61,7 @@ export function parsePolicy(search: string, base: PlayerPolicy = DEFAULT_POLICY)
     retry: flag(query.get('retry')) ?? base.retry,
     solutions: flag(query.get('solutions')) ?? base.solutions,
     contextMenu: flag(query.get('menu')) ?? base.contextMenu,
+    detectAutomation: flag(query.get('auto')) ?? base.detectAutomation,
   };
 }
 
@@ -70,6 +74,7 @@ const BOOLEAN_FLAGS = [
   ['retry', 'retry'],
   ['solutions', 'solutions'],
   ['contextMenu', 'menu'],
+  ['detectAutomation', 'auto'],
 ] as const;
 
 /** 정책을 쿼리 문자열로 바꾼다. base 와 같은 값은 뺀다. */
