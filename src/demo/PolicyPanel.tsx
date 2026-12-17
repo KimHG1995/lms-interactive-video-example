@@ -26,7 +26,9 @@ interface Props {
 function describeBlocked(attempt: BlockedAttempt): string {
   switch (attempt.kind) {
     case 'seek':
-      return `${clock(attempt.to)} 로 이동하려던 것을 ${clock(attempt.from)} 로 되돌림`;
+      return attempt.direct
+        ? `재생 위치를 직접 ${clock(attempt.to)} 로 바꾼 것을 ${clock(attempt.from)} 로 되돌림`
+        : `${clock(attempt.to)} 로 이동하려던 것을 막음`;
     case 'speed':
       return `${attempt.to}배속을 ${attempt.from}배속으로 되돌림`;
     case 'answer':
@@ -34,6 +36,15 @@ function describeBlocked(attempt: BlockedAttempt): string {
         ? `${clock(attempt.from)} 의 문제를 풀지 않고 재생하려던 것을 막음`
         : `문제를 풀지 않고 ${clock(attempt.to)} 까지 가서 ${clock(attempt.from)} 의 문제로 되돌림`;
   }
+}
+
+/** 건너뛴 구간을 뺀, 실제로 재생한 시간과 구간. 1초가 안 되는 조각은 목록에서 뺀다. */
+function describeWatch({ watchedSeconds, watchedRanges, completionRate }: Progress): string {
+  const ranges = watchedRanges
+    .filter(([start, end]) => end - start >= 1)
+    .map(([start, end]) => `${clock(start)}~${clock(end)}`);
+  const total = `${clock(watchedSeconds)} (시청률 ${Math.round(completionRate * 100)}%)`;
+  return ranges.length > 0 ? `${total}, 구간 ${ranges.join(', ')}` : total;
 }
 
 interface ToggleProps {
@@ -151,9 +162,13 @@ export function PolicyPanel({ policy, onChange, progress, blocked }: Props) {
           <dt>시청 진도</dt>
           <dd>
             {progress
-              ? `지금 ${clock(progress.currentTime)}, 가장 멀리 본 곳 ${clock(progress.maxWatched)} / ${clock(progress.duration)}`
+              ? `지금 ${clock(progress.currentTime)}, 가장 멀리 간 곳 ${clock(progress.maxReached)} / ${clock(progress.duration)}`
               : '아직 재생하지 않았습니다.'}
           </dd>
+        </div>
+        <div>
+          <dt>실제 시청</dt>
+          <dd>{progress ? describeWatch(progress) : '없음'}</dd>
         </div>
         <div>
           <dt>막은 조작</dt>

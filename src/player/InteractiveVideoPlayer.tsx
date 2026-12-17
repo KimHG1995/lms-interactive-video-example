@@ -7,6 +7,7 @@ import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'reac
 import { type H5PCore, installFullscreenFallback } from './fullscreenFallback.ts';
 import { DEFAULT_POLICY, type PlayerPolicy } from './policy.ts';
 import { type PolicyController, attachPolicyController } from './policyController.ts';
+import { QUESTION_DIALOG_CSS, keepQuestionOpen } from './questionDialog.ts';
 import type {
   BlockedAttempt,
   InteractiveVideoInstance,
@@ -154,6 +155,15 @@ export function InteractiveVideoPlayer({
         frameContainer.addEventListener('scroll', unscroll);
         cleanups.push(() => frameContainer.removeEventListener('scroll', unscroll));
       }
+
+      // 문항 대화상자: 단추 줄을 아래에 붙여 두고, 화면 크기가 바뀌어도 열어 둔 문항을 유지한다.
+      const dialogStyle = iframe.contentDocument?.createElement('style');
+      if (dialogStyle) {
+        dialogStyle.textContent = QUESTION_DIALOG_CSS;
+        iframe.contentDocument?.head.append(dialogStyle);
+        cleanups.push(() => dialogStyle.remove());
+      }
+      cleanups.push(keepQuestionOpen(instance));
 
       const controller = attachPolicyController({
         iframe,

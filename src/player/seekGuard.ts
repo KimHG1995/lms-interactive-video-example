@@ -18,7 +18,10 @@ export interface SeekGuard {
   onEnded(): void;
   /** 탐색이 일어났을 때 부른다. 막아야 하면 되돌아갈 시각을, 괜찮으면 null 을 돌려준다. */
   onSeek(target: number, now: number): number | null;
-  /** 지금까지 이어서 본 가장 먼 시각 (초) */
+  /**
+   * 지금까지 도달한 가장 먼 시각 (초). 건너뛰기를 막는 방식에서는 이어서 본 가장 먼 곳과 같지만,
+   * 자유 탐색에서는 건너뛴 위치도 들어간다. 실제로 본 구간은 watchLog 가 따로 센다.
+   */
   readonly maxWatched: number;
 }
 

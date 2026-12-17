@@ -7,6 +7,7 @@ import { GATE_SLACK, pendingItem } from './answerGate.ts';
 import { type PlayerPolicy, hiddenRates, skippingModeOf } from './policy.ts';
 import { createSeekGuard } from './seekGuard.ts';
 import type { BlockedAttempt, H5PInteraction, InteractiveVideoInstance, Progress } from './types.ts';
+import { type WatchRange, addRanges, summarizeWatch } from './watchLog.ts';
 
 // body 의 data-lms-* 속성에 따라 조작 막대의 버튼을 감춘다.
 // 버튼은 영상이 준비되거나 자막이 실린 뒤에야 생기기도 해서, 요소를 직접 건드리지 않고 CSS 로 둔다.
@@ -87,19 +88,23 @@ export function attachPolicyController(options: PolicyControllerOptions): Policy
 
   // ── <video> 요소 감시
   if (video) {
-    let lastSecond = -1;
-    let lastWatchedSecond = -1;
+    // 실제로 재생한 구간. 브라우저가 적어 두는 video.played 를 모은다. 건너뛴 사이는 들어가지 않는다.
+    // 영상 소스가 바뀌면 played 가 비워지므로 그때그때 합쳐서 따로 들고 있는다.
+    let watched: WatchRange[] = [];
+    let lastReport = '';
     const report = () => {
-      const second = Math.floor(video.currentTime);
-      const watchedSecond = Math.floor(guard.maxWatched);
-      if (second === lastSecond && watchedSecond === lastWatchedSecond) return;
-      lastSecond = second;
-      lastWatchedSecond = watchedSecond;
-      onProgress?.({
-        currentTime: video.currentTime,
-        maxWatched: guard.maxWatched,
-        duration: Number.isFinite(video.duration) ? video.duration : 0,
-      });
+      const played: WatchRange[] = [];
+      for (let index = 0; index < video.played.length; index += 1) {
+        played.push([video.played.start(index), video.played.end(index)]);
+      }
+      watched = addRanges(watched, played);
+      const duration = Number.isFinite(video.duration) ? video.duration : 0;
+      const summary = summarizeWatch(watched, duration);
+      // 1초에 한 번쯤만 알린다.
+      const key = [video.currentTime, guard.maxWatched, summary.watchedSeconds].map(Math.floor).join(' ');
+      if (key === lastReport) return;
+      lastReport = key;
+      onProgress?.({ currentTime: video.currentTime, maxReached: guard.maxWatched, duration, ...summary });
     };
 
     listen(video, 'timeupdate', () => {
@@ -118,7 +123,7 @@ export function attachPolicyController(options: PolicyControllerOptions): Policy
       video.currentTime = back;
       // 그 사이에 H5P 가 막힌 위치를 "본 곳"으로 적어 두었을 수 있다.
       if (instance.maxTimeReached > guard.maxWatched) instance.maxTimeReached = guard.maxWatched;
-      onBlocked?.({ kind: 'seek', from: back, to: target });
+      onBlocked?.({ kind: 'seek', from: back, to: target, direct: true });
     });
     listen(video, 'ratechange', () => {
       if (video.playbackRate <= policy.maxSpeed) return;
@@ -237,7 +242,40 @@ export function attachPolicyController(options: PolicyControllerOptions): Policy
     captionTrack = -1;
   }
 
-  // ── 잠긴 탐색 막대를 누르면 H5P 의 안내 문구("탐색할 수 없습니다")를 띄운다.
+  // ── 화면 조작으로 막힌 이동도 기록한다.
+  // H5P 는 막힌 위치로 가려 할 때(탐색 막대, 책갈피, 타임라인의 문항 점) 이 안내를 띄우므로 여기서 한꺼번에 잡는다.
+  const showSkippingMessage = instance.showPreventSkippingMessage;
+  if (showSkippingMessage) {
+    instance.showPreventSkippingMessage = (position, message) => {
+      // H5P 가 position 을 고쳐 쓰므로 먼저 읽어 둔다. x 는 막대 왼쪽 끝에서 잰 거리다.
+      const x = position?.x ?? 0;
+      showSkippingMessage.call(instance, position, message);
+      const width = instance.controls?.$slider?.get(0)?.offsetWidth ?? 0;
+      const duration = video && Number.isFinite(video.duration) ? video.duration : 0;
+      if (!video || !width || !duration) return;
+      const to = Math.min(Math.max((x / width) * duration, 0), duration);
+      onBlocked?.({ kind: 'seek', from: video.currentTime, to, direct: false });
+    };
+    cleanups.push(() => {
+      // 인스턴스에 얹은 것을 지우면 원래 메서드(prototype)가 다시 보인다.
+      delete instance.showPreventSkippingMessage;
+    });
+  }
+  /**
+   * H5P 는 이 안내를 처음 띄울 때의 문구로 만들어 두고 계속 재사용하며, 화면 읽기용 사본을 탐색 막대에 남긴다.
+   * 탐색 방식이 바뀌면 없애서, 풀린 뒤에 "건너뛰기가 꺼져 있습니다" 가 남지 않고 다음에는 맞는 문구로 새로 만들게 한다.
+   */
+  function resetSkippingMessage() {
+    frameDocument!.defaultView?.clearTimeout(instance.preventSkippingWarningTimeout);
+    instance.preventSkippingWarningTimeout = undefined;
+    for (const element of frameDocument!.querySelectorAll('.h5p-prevent-skipping-message')) element.remove();
+    instance.$preventSkippingMessageTextA11y?.remove();
+    instance.$preventSkippingMessage = undefined;
+    instance.$preventSkippingMessageText = undefined;
+    instance.$preventSkippingMessageTextA11y = undefined;
+  }
+
+  // ── 잠긴 탐색 막대를 누르면 H5P 의 안내 문구("구간 이동이 꺼져 있습니다")를 띄운다.
   const sliderParent = instance.controls?.$slider?.get(0)?.parentElement;
   if (sliderParent) {
     listen(sliderParent, 'click', (event) => {
@@ -254,6 +292,7 @@ export function attachPolicyController(options: PolicyControllerOptions): Policy
 
   function update(next: PlayerPolicy) {
     const captionsChanged = next.captions !== policy.captions;
+    if (next.seek !== policy.seek) resetSkippingMessage();
     policy = next;
 
     guard.setMode(next.seek);

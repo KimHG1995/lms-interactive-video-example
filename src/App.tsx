@@ -103,7 +103,7 @@ export function App() {
 
   const canJump = (seconds: number) =>
     policy.seek === 'free' ||
-    (policy.seek === 'watched' && seconds <= (progress?.maxWatched ?? 0));
+    (policy.seek === 'watched' && seconds <= (progress?.maxReached ?? 0));
   const jumpNote = policy.requireAnswer
     ? `${JUMP_NOTES[policy.seek]} 풀지 않은 문제가 앞에 있으면 그 문제로 되돌아갑니다.`
     : JUMP_NOTES[policy.seek];

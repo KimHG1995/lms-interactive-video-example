@@ -28,7 +28,7 @@ test('기본 정책이면 제한 꼬리표가 없고, 플레이어가 늘 막는
 
 test('기본 정책의 필독사항은 풀려 있는 조건을 그대로 알린다', () => {
   assert.deepEqual(notes().must, [
-    '탐색 막대로 원하는 위치로 이동 가능',
+    '탐색 막대로 원하는 위치로 이동 가능(건너뛴 구간은 시청 시간에서 제외)',
     '재생 속도는 최대 2배까지 선택 가능',
     '문제가 나오면 영상이 멈추며, 풀지 않고 넘어갈 수 있음',
     '채점 후 다시 풀기, 해답 보기 가능',
@@ -84,7 +84,7 @@ test('버튼을 감춘 것도 주의 사항에 적는다', () => {
 });
 
 test('탐색, 배속, 문제 풀이를 제한하면 우회 조작을 되돌린다고 알린다', () => {
-  const reverted = '제한을 우회한 조작은 원래대로 되돌리고 기록';
+  const reverted = '제한된 조작을 시도하면 막고 기록(우회한 조작은 원래대로 되돌림)';
 
   assert.ok(notes({ seek: 'watched' }).warnings.includes(reverted));
   assert.ok(notes({ maxSpeed: 1 }).warnings.includes(reverted));

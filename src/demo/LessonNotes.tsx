@@ -101,7 +101,7 @@ export function LessonNotes({ heading, intro, notes, blocked }: Props) {
 
       <Note tone="warning" icon={<WarningIcon />} title="기기 조작시 주의!">
         <Dashes lines={notes.warnings} />
-        {blocked.length > 0 && <p className="note-body blocked-count">지금까지 되돌린 조작 {blocked.length}회</p>}
+        {blocked.length > 0 && <p className="note-body blocked-count">지금까지 막은 조작 {blocked.length}회</p>}
       </Note>
     </div>
   );

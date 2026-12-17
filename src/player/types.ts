@@ -1,6 +1,7 @@
 // H5P 쪽 객체 가운데 이 예제가 건드리는 부분만 적은 타입이다.
 // H5P Interactive Video 1.27, H5P.Video 1.6 기준이며 공식 타입 선언은 없다.
 import type { H5PCore } from './fullscreenFallback.ts';
+import type { WatchSummary } from './watchLog.ts';
 
 /** H5P.Video (HTML5 영상 처리기) */
 export interface H5PVideo {
@@ -24,13 +25,28 @@ export interface H5PInteraction {
   /** 이 문항이 마지막으로 낸 xAPI 동사. 채점하면 answered 나 completed 가 된다. */
   getLastXAPIVerb(): string | undefined;
   on(type: 'xAPI', listener: (event: { getVerb(): string }) => void): void;
+  /** 영상 위에 놓인 요소. 단추이거나, 넓은 화면에서 펼쳐 보이는 문항(poster)이다. 안 보일 때는 없다. */
+  getElement(): JQueryish | undefined;
+  /** 단추로 보이는지. 좁은 화면에서는 모든 문항이 단추가 되고, 누르면 대화상자로 열린다. */
+  isButton(): boolean;
+  /** 지금 재생 위치에서 보이는지 */
+  isVisible(): boolean;
 }
 
 /** H5P.InteractiveVideo 인스턴스 (iframe 안의 H5P.instances[0]) */
 export interface InteractiveVideoInstance {
   interactions?: H5PInteraction[];
   /** H5P 이벤트를 낸다. 'resize' 를 내면 iframe 높이를 다시 잰다 */
-  trigger?(event: string): void;
+  trigger?(event: unknown, ...rest: unknown[]): unknown;
+  on?(type: string, listener: () => void): void;
+  /** 좁은 화면용 배치인지. 틀 너비가 글자 크기의 30배보다 좁으면 켜진다. */
+  isMobileView?: boolean;
+  /** 틀 너비를 보고 좁은 화면용 배치를 켜고 끈다. 크기가 바뀔 때마다 불린다. */
+  resizeMobileView?(): void;
+  /** 꼭 풀어야 하는 문항(adaptivity.requireCompletion)이 풀리지 않은 채 떠 있는지 */
+  hasUncompletedRequiredInteractions?(time?: number): boolean;
+  /** 대화상자를 여는 동안 막아 둔 탭 이동 순서를 되돌린다 */
+  restoreTabIndexes?(): void;
   video: H5PVideo;
   controls?: { $slider?: JQueryish };
   /** override.preventSkippingMode. 탐색할 때마다 읽으므로 재생 중에 바꿔도 적용된다. */
@@ -43,12 +59,27 @@ export interface InteractiveVideoInstance {
   timeUpdate?(time: number, once?: boolean): void;
   play(): void;
   pause(): void;
+  /** 막힌 위치로 가려 할 때 탐색 막대 위에 안내를 띄운다. x 는 막대 왼쪽 끝에서 잰 거리(px) */
   showPreventSkippingMessage?(position: { x: number; y?: number }, message?: string): void;
+  /** 위 안내가 쓰는 요소들. 처음 띄울 때의 문구로 만들어 두고 계속 재사용한다. */
+  $preventSkippingMessage?: unknown;
+  $preventSkippingMessageText?: unknown;
+  $preventSkippingMessageTextA11y?: { remove(): void };
+  /** 안내를 감추는 타이머 */
+  preventSkippingWarningTimeout?: number;
   /** 문항 대화상자 */
-  dnb?: { dialog?: { isOpen(): boolean; close(): void } };
+  dnb?: {
+    dialog?: {
+      isOpen(): boolean;
+      /** instant 가 true 면 사라지는 효과 없이 바로 닫는다 */
+      close(instant?: boolean): void;
+      /** 틀 높이에 맞춰 안쪽 높이 한도를 다시 잰다 (틀을 채우는 대화상자만) */
+      resize(): void;
+    };
+  };
 }
 
-export type { H5PCore };
+export type { H5PCore, WatchSummary };
 
 export interface Score {
   raw: number;
@@ -67,16 +98,25 @@ export interface XapiStatement {
 }
 
 /** 재생 진도 (초) */
-export interface Progress {
+export interface Progress extends WatchSummary {
+  /** 지금 재생 위치 */
   currentTime: number;
-  /** 건너뛰지 않고 이어서 본 가장 먼 시각 */
-  maxWatched: number;
+  /**
+   * 가장 멀리 도달한 위치. 자유 탐색에서는 건너뛰기만 해도 늘어나므로 이수 판정에 쓰면 안 된다.
+   * 이수 판정에는 watchedSeconds, watchedRanges, completionRate 를 쓴다.
+   */
+  maxReached: number;
   duration: number;
 }
 
-/** 정책 때문에 막은 조작 */
+/** 정책 때문에 막은 조작. 화면 조작을 막은 것과 우회를 되돌린 것을 모두 알린다. */
 export type BlockedAttempt =
-  | { kind: 'seek'; from: number; to: number }
+  /**
+   * 막힌 위치(to)로 이동하려 함. direct 가 false 면 탐색 막대, 책갈피 같은 화면 조작을 막은 것이고,
+   * true 면 화면을 거치지 않고 재생 위치를 바꾼 것을 from 으로 되돌린 것이다.
+   */
+  | { kind: 'seek'; from: number; to: number; direct: boolean }
+  /** 허용한 것보다 빠른 배속(to)을 from 으로 되돌림. 화면에는 고를 수 있는 배속만 나오므로 늘 우회다. */
   | { kind: 'speed'; from: number; to: number }
   /** 풀지 않은 문제(from)를 두고 재생하거나 to 까지 건너뛰려 해서 문제 위치에 붙잡음 */
   | { kind: 'answer'; from: number; to: number };

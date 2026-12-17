@@ -22,7 +22,7 @@ export interface LessonNotes {
 }
 
 const SEEK_RULES = {
-  free: '탐색 막대로 원하는 위치로 이동 가능',
+  free: '탐색 막대로 원하는 위치로 이동 가능(건너뛴 구간은 시청 시간에서 제외)',
   watched: '이미 본 구간까지만 이동 가능(앞으로 건너뛰기 불가)',
   locked: '탐색 막대, 되감기, 책갈피 사용 불가(처음부터 순서대로 시청)',
 } as const;
@@ -68,9 +68,9 @@ export function buildLessonNotes(policy: PlayerPolicy, facts: LessonFacts): Less
   if (!policy.contextMenu) warnings.push('마우스 오른쪽 버튼 메뉴 사용 불가');
   if (!policy.captions) warnings.push('자막 버튼 미제공');
   if (!policy.fullscreen) warnings.push('전체 화면 버튼 미제공');
-  // 화면 조작을 거치지 않은 변경을 되돌리는 검사가 돌고 있을 때만 알린다.
+  // 막을 것이 있을 때만 알린다. 화면 조작을 막은 것도, 화면을 거치지 않은 변경을 되돌린 것도 기록된다.
   if (policy.seek !== 'free' || policy.maxSpeed < 2 || policy.requireAnswer) {
-    warnings.push('제한을 우회한 조작은 원래대로 되돌리고 기록');
+    warnings.push('제한된 조작을 시도하면 막고 기록(우회한 조작은 원래대로 되돌림)');
   }
 
   return { composition: composition(facts), badges, must, warnings };
