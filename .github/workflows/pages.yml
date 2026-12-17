@@ -1,0 +1,81 @@
+# main 에 올리면 실제 Turnstile 키로 빌드해 GitHub Pages(gh-pages 브랜치)에 배포한다.
+#
+# 저장소 설정에 있어야 하는 값 (Settings > Secrets and variables > Actions):
+#   시크릿 TURNSTILE_SITEKEY      Turnstile 사이트 키
+#   변수   TURNSTILE_VERIFY_URL   토큰을 검증하는 Worker 의 주소 (worker/)
+# 비밀 키는 여기에 두지 않는다. 정적 호스팅은 비밀 키를 쓸 곳이 없고, 빌드에 넣으면 화면 코드로 새어 나간다.
+# 비밀 키는 검증 Worker 의 비밀 값으로만 있다 (worker/wrangler.toml).
+name: pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 기본은 읽기 전용이고, 배포 작업에만 gh-pages 브랜치에 쓸 권한을 준다.
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # 포크와 다른 브랜치에서는 배포하지 않는다.
+    if: github.repository == 'KimHG1995/lms-interactive-video-example' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      # 바깥 액션은 태그가 아니라 커밋으로 고정한다 (태그는 다른 커밋으로 옮겨질 수 있다).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: 내려받은 자산 캐시 (H5P 라이브러리, 영상, 글꼴)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            vendor
+            public/fonts
+          key: assets-${{ hashFiles('scripts/fetch-assets.mjs') }}
+
+      - run: pnpm assets
+
+      - run: pnpm test
+
+      - name: 배포에 쓸 값 확인
+        env:
+          SITEKEY: ${{ secrets.TURNSTILE_SITEKEY }}
+          VERIFY_URL: ${{ vars.TURNSTILE_VERIFY_URL }}
+        run: |
+          case "$SITEKEY" in
+            0x*) ;;
+            *) echo "::error::저장소 시크릿 TURNSTILE_SITEKEY 가 없거나 실제 키가 아닙니다."; exit 1 ;;
+          esac
+          case "$VERIFY_URL" in
+            https://*) ;;
+            *) echo "::error::저장소 변수 TURNSTILE_VERIFY_URL 이 없습니다."; exit 1 ;;
+          esac
+
+      - name: 빌드 (실제 사이트 키, 검증 Worker 주소)
+        env:
+          VITE_TURNSTILE_SITEKEY: ${{ secrets.TURNSTILE_SITEKEY }}
+          VITE_TURNSTILE_VERIFY_URL: ${{ vars.TURNSTILE_VERIFY_URL }}
+        run: pnpm build
+
+      - name: gh-pages 브랜치로 올리기
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/deploy-pages.mjs

@@ -8,6 +8,7 @@ import {
   parsePolicy,
   serializePolicy,
   skippingModeOf,
+  watchesAutomation,
 } from './policy.ts';
 
 test('주소에 플래그가 없으면 기본 정책이다', () => {
@@ -26,12 +27,13 @@ test('기본 정책은 아무것도 막지 않는다', () => {
     solutions: true,
     contextMenu: true,
     detectAutomation: false,
+    challengeSuspicious: false,
   });
 });
 
 test('주소의 플래그를 정책으로 읽는다', () => {
   const policy = parsePolicy(
-    '?seek=locked&speed=1.5&captions=0&fullscreen=0&pauseHidden=1&answer=1&retry=0&solutions=0&menu=0&auto=1',
+    '?seek=locked&speed=1.5&captions=0&fullscreen=0&pauseHidden=1&answer=1&retry=0&solutions=0&menu=0&auto=1&captcha=1',
   );
 
   assert.deepEqual(policy, {
@@ -45,6 +47,7 @@ test('주소의 플래그를 정책으로 읽는다', () => {
     solutions: false,
     contextMenu: false,
     detectAutomation: true,
+    challengeSuspicious: true,
   });
 });
 
@@ -81,6 +84,7 @@ test('주소로 바꿨다가 다시 읽으면 같은 정책이다', () => {
     solutions: false,
     contextMenu: false,
     detectAutomation: true,
+    challengeSuspicious: true,
   };
 
   assert.deepEqual(parsePolicy(`?${serializePolicy(strict)}`), strict);
@@ -95,4 +99,16 @@ test('탐색 방식을 H5P 의 preventSkippingMode 값으로 옮긴다', () => {
 test('최고 배속보다 빠른 배속만 숨긴다', () => {
   assert.deepEqual(hiddenRates([0.5, 1, 1.25, 1.5, 2], 1.5), [2]);
   assert.deepEqual(hiddenRates([0.5, 1, 1.25, 1.5, 2], 2), []);
+});
+
+test('의심스러운 클릭에 사람 확인을 띄우는 플래그는 주소에서 captcha 로 쓴다', () => {
+  assert.equal(parsePolicy('?captcha=1').challengeSuspicious, true);
+  assert.equal(parsePolicy('?captcha=0').challengeSuspicious, false);
+  assert.equal(serializePolicy({ ...DEFAULT_POLICY, challengeSuspicious: true }), 'captcha=1');
+});
+
+test('의심 기록이나 사람 확인 가운데 하나라도 켜면 입력을 지켜본다', () => {
+  assert.equal(watchesAutomation(DEFAULT_POLICY), false);
+  assert.equal(watchesAutomation({ ...DEFAULT_POLICY, detectAutomation: true }), true);
+  assert.equal(watchesAutomation({ ...DEFAULT_POLICY, challengeSuspicious: true }), true);
 });

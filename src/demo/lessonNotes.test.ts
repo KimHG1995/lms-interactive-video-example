@@ -102,3 +102,21 @@ test('자동 조작 의심 기록을 켜면 꼬리표와 주의 사항으로 알
   ]);
   assert.ok(!notes().warnings.includes('자동 조작 프로그램으로 의심되는 입력은 기록'));
 });
+
+test('의심스러운 클릭에 사람 확인을 켜면 기록과 확인을 함께 알린다', () => {
+  const challenged = notes({ challengeSuspicious: true });
+
+  assert.deepEqual(challenged.badges, ['자동 조작 감시', '의심 시 사람 확인']);
+  assert.deepEqual(challenged.warnings, [
+    'PIP(화면 속 화면) 모드 사용 불가',
+    '자동 조작 프로그램으로 의심되는 입력은 기록',
+    '자동 조작으로 의심되는 클릭이 있으면 영상을 멈추고 사람인지 확인',
+  ]);
+});
+
+test('의심 기록과 사람 확인을 둘 다 켜도 같은 안내를 두 번 적지 않는다', () => {
+  const both = notes({ detectAutomation: true, challengeSuspicious: true });
+
+  assert.deepEqual(both.badges, ['자동 조작 감시', '의심 시 사람 확인']);
+  assert.equal(both.warnings.filter((line) => line === '자동 조작 프로그램으로 의심되는 입력은 기록').length, 1);
+});

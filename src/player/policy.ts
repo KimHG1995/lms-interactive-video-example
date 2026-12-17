@@ -24,6 +24,11 @@ export interface PlayerPolicy {
   contextMenu: boolean;
   /** 자동 조작(스크립트, 원격 조종 도구)으로 의심되는 입력을 기록할지. 막지는 않고 onSuspicion 으로 알린다. */
   detectAutomation: boolean;
+  /**
+   * 이벤트만 찍히는 클릭(스크립트 클릭, 경로 없는 클릭)이 잡히면 영상을 멈추고 사람인지 확인할지.
+   * 켜면 의심 입력도 함께 기록한다. 확인에는 컴포넌트의 challenge 설정(Cloudflare Turnstile 사이트 키)이 필요하다.
+   */
+  challengeSuspicious: boolean;
 }
 
 export const DEFAULT_POLICY: PlayerPolicy = {
@@ -37,6 +42,7 @@ export const DEFAULT_POLICY: PlayerPolicy = {
   solutions: true,
   contextMenu: true,
   detectAutomation: false,
+  challengeSuspicious: false,
 };
 
 export const SEEK_MODES: readonly SeekMode[] = ['free', 'watched', 'locked'];
@@ -62,6 +68,7 @@ export function parsePolicy(search: string, base: PlayerPolicy = DEFAULT_POLICY)
     solutions: flag(query.get('solutions')) ?? base.solutions,
     contextMenu: flag(query.get('menu')) ?? base.contextMenu,
     detectAutomation: flag(query.get('auto')) ?? base.detectAutomation,
+    challengeSuspicious: flag(query.get('captcha')) ?? base.challengeSuspicious,
   };
 }
 
@@ -75,6 +82,7 @@ const BOOLEAN_FLAGS = [
   ['solutions', 'solutions'],
   ['contextMenu', 'menu'],
   ['detectAutomation', 'auto'],
+  ['challengeSuspicious', 'captcha'],
 ] as const;
 
 /** 정책을 쿼리 문자열로 바꾼다. base 와 같은 값은 뺀다. */
@@ -86,6 +94,11 @@ export function serializePolicy(policy: PlayerPolicy, base: PlayerPolicy = DEFAU
     if (policy[key] !== base[key]) query.set(name, policy[key] ? '1' : '0');
   }
   return query.toString();
+}
+
+/** 플레이어 안의 입력을 지켜볼지. 의심 기록과 사람 확인 가운데 하나라도 켜면 본다. */
+export function watchesAutomation(policy: PlayerPolicy): boolean {
+  return policy.detectAutomation || policy.challengeSuspicious;
 }
 
 /** H5P Interactive Video 의 override.preventSkippingMode 에 해당하는 값 */

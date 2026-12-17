@@ -11,3 +11,7 @@ public/lesson.json
 public/fonts/
 # 공개하지 않는 콘텐츠 묶음 (영상, 문항). LMS_PACK=private/이름 으로 빌드한다 (scripts/pack.mjs).
 private/
+# 로컬에서만 쓰는 설정 (Turnstile 비밀 키 등). 저장소에 올리지 않는다. 예시는 .env.example 에 있다.
+.env
+.env.*
+!.env.example

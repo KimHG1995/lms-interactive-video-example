@@ -323,6 +323,19 @@ button {
   color: var(--sub-grey);
   font-size: 12px;
 }
+/* 사람 확인을 시험하는 단추 */
+.probe {
+  padding: 9px 12px;
+  border: 1px solid var(--green);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
+}
+.probe:hover {
+  background: var(--green-soft);
+}
 .facts {
   display: flex;
   flex-direction: column;

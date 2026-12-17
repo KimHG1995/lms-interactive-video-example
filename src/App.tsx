@@ -9,13 +9,22 @@ import { buildLessonNotes } from './demo/lessonNotes.ts';
 import { playerTheme } from './demo/playerTheme.ts';
 import { PolicyPanel } from './demo/PolicyPanel.tsx';
 import { ScoreCard } from './demo/ScoreCard.tsx';
-import { H5P_DOWNLOAD_URL, SOURCE_URL } from './demo/site.ts';
+import {
+  H5P_DOWNLOAD_URL,
+  SOURCE_URL,
+  TURNSTILE_KEYS,
+  TURNSTILE_SITEKEY,
+  TURNSTILE_VERIFY_URL,
+} from './demo/site.ts';
 import { TimelineTable } from './demo/TimelineTable.tsx';
+import { TURNSTILE_SCENARIOS, parseScenario, scenariosFor } from './demo/turnstileTest.ts';
 import { EMPTY_LESSON, EMPTY_PAGE, type LessonPage, toLesson, useLessonSource } from './demo/useLessonContent.ts';
+import { verifyOnServer } from './demo/verifyOnServer.ts';
 import { EMPTY_BOARD, type XapiStatement, addToBoard, describeStatement } from './demo/xapi.ts';
+import type { ChallengeConfig } from './player/challengeOverlay.ts';
 import { InteractiveVideoPlayer, type PlayerHandle } from './player/InteractiveVideoPlayer.tsx';
 import { type PlayerPolicy, parsePolicy, serializePolicy } from './player/policy.ts';
-import type { BlockedAttempt, Progress, Suspicion } from './player/types.ts';
+import type { BlockedAttempt, ChallengeEvent, Progress, Suspicion } from './player/types.ts';
 import { applyDraw, drawQuiz, newSeed, parseSeed, seededRandom } from './quiz/draw.ts';
 
 // scripts/build-h5p.mjs 가 public/ 아래에 만들어 둔 것
@@ -59,6 +68,17 @@ function Credits({ className, credit }: { className: string; credit: LessonPage[
   );
 }
 
+// 사람 확인에 쓸 키. 실제 키가 있으면 그 키로 돌고, 없으면 Cloudflare 의 늘 통과하는 시험용 키로 돈다.
+// 시험용 키일 때만 주소의 ?turnstile=block 같은 값으로 실패하는 경우를 볼 수 있다 (화면에는 고르는 곳이 없다).
+const SCENARIO = (() => {
+  const asked = parseScenario(window.location.search);
+  return scenariosFor(Boolean(TURNSTILE_VERIFY_URL), TURNSTILE_KEYS).includes(asked) ? asked : 'pass';
+})();
+const CHALLENGE: ChallengeConfig = {
+  sitekey: TURNSTILE_SITEKEY || TURNSTILE_SCENARIOS[SCENARIO].sitekey,
+  verify: TURNSTILE_VERIFY_URL ? (token) => verifyOnServer(TURNSTILE_VERIFY_URL, token, SCENARIO) : undefined,
+};
+
 // 다른 화면 안에 넣어 띄운 것이면 보는 사람이 이 페이지의 주소를 고칠 수 없다.
 const ADDRESSABLE = window.self === window.top;
 
@@ -72,6 +92,7 @@ export function App() {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [blocked, setBlocked] = useState<BlockedAttempt[]>([]);
   const [suspicions, setSuspicions] = useState<Suspicion[]>([]);
+  const [challenges, setChallenges] = useState<ChallengeEvent[]>([]);
   const [board, setBoard] = useState(EMPTY_BOARD);
   const [entries, setEntries] = useState<LogEntry[]>([]);
   const player = useRef<PlayerHandle>(null);
@@ -99,7 +120,13 @@ export function App() {
   // 고른 정책을 주소에 남겨서, 같은 설정으로 여는 링크를 그대로 공유할 수 있게 한다.
   // 출제 번호는 주소로 고정해 연 경우에만 남긴다. 늘 남기면 새로 고쳐도 같은 문제가 나온다.
   useEffect(() => {
-    const query = [serializePolicy(policy), draw.pinned ? `seed=${draw.seed}` : ''].filter(Boolean).join('&');
+    const query = [
+      serializePolicy(policy),
+      policy.challengeSuspicious && SCENARIO !== 'pass' ? `turnstile=${SCENARIO}` : '',
+      draw.pinned ? `seed=${draw.seed}` : '',
+    ]
+      .filter(Boolean)
+      .join('&');
     try {
       window.history.replaceState(null, '', query ? `?${query}` : window.location.pathname);
     } catch {
@@ -131,12 +158,24 @@ export function App() {
   const handleSuspicion = useCallback((suspicion: Suspicion) => {
     setSuspicions((current) => [...current, suspicion]);
   }, []);
+  const handleChallenge = useCallback((event: ChallengeEvent) => {
+    setChallenges((current) => [...current, event]);
+  }, []);
+  // 사람의 입력 없이 스크립트가 누르는 클릭을 흉내 낸다. 플레이어의 재생 단추를 element.click() 으로 누른다.
+  // 이 단추를 누른 처리와 섞이지 않게 조금 뒤에 보낸다.
+  const sendScriptedClick = () => {
+    window.setTimeout(() => {
+      const frame = stage.current?.querySelector('iframe')?.contentDocument;
+      frame?.querySelector<HTMLElement>('.h5p-controls .h5p-play')?.click();
+    }, 300);
+  };
   // 다시 뽑으면 플레이어를 새로 만들고, 지금까지의 진도와 기록도 처음으로 돌린다.
   const redraw = () => {
     setDraw({ seed: newSeed(), pinned: false });
     setProgress(null);
     setBlocked([]);
     setSuspicions([]);
+    setChallenges([]);
     setBoard(EMPTY_BOARD);
     setEntries([]);
   };
@@ -183,6 +222,8 @@ export function App() {
               onProgress={setProgress}
               onBlocked={handleBlocked}
               onSuspicion={handleSuspicion}
+              challenge={CHALLENGE}
+              onChallenge={handleChallenge}
             />
           )}
         </div>
@@ -212,6 +253,12 @@ export function App() {
               progress={progress}
               blocked={blocked}
               suspicions={suspicions}
+              challenges={challenges}
+              challengeTest={{
+                onScriptedClick: sendScriptedClick,
+                keys: TURNSTILE_KEYS,
+                verified: Boolean(TURNSTILE_VERIFY_URL),
+              }}
             />
             <ScoreCard board={board} />
             <EventLog entries={entries} onClear={() => setEntries([])} />

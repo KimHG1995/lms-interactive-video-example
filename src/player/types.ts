@@ -1,5 +1,6 @@
 // H5P 쪽 객체 가운데 이 예제가 건드리는 부분만 적은 타입이다.
 // H5P Interactive Video 1.27, H5P.Video 1.6 기준이며 공식 타입 선언은 없다.
+import type { ChallengeCause, ChallengeFailure } from './challenge.ts';
 import type { H5PCore } from './fullscreenFallback.ts';
 import type { SuspicionKind } from './suspicion.ts';
 import type { WatchSummary } from './watchLog.ts';
@@ -83,7 +84,7 @@ export interface InteractiveVideoInstance {
   };
 }
 
-export type { H5PCore, SuspicionKind, WatchSummary };
+export type { ChallengeCause, ChallengeFailure, H5PCore, SuspicionKind, WatchSummary };
 
 /** 자동 조작으로 의심되어 기록한 입력. 막지는 않는다. */
 export interface Suspicion {
@@ -95,6 +96,15 @@ export interface Suspicion {
   /** 걸린 시간 또는 시간 차이, ms (fast-answer, regular-answers) */
   value?: number;
 }
+
+/** 의심스러운 클릭 때문에 띄운 사람 확인의 경과 */
+export type ChallengeEvent =
+  /** 확인을 띄우고 플레이어를 잠금. at 은 그때의 재생 위치(초) */
+  | { kind: 'opened'; cause: ChallengeCause; at: number }
+  /** 통과해서 잠금을 품. took 은 띄운 때부터 걸린 시간(ms), verified 는 서버 검증까지 거쳤는지 */
+  | { kind: 'passed'; cause: ChallengeCause; at: number; took: number; verified: boolean }
+  /** 확인하지 못함. 다시 시도할 때까지 잠근 채로 둔다. code 는 위젯이나 서버가 알려 준 오류 코드 */
+  | { kind: 'failed'; cause: ChallengeCause; at: number; reason: ChallengeFailure; code?: string };
 
 export interface Score {
   raw: number;

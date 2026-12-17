@@ -1,0 +1,14 @@
+# 배포한 화면(GitHub Pages)의 Turnstile 토큰을 검증하는 Worker.
+# 올리기: pnpm dlx wrangler@4 deploy --config worker/wrangler.toml
+# 비밀 키: pnpm dlx wrangler@4 secret put TURNSTILE_SECRET --config worker/wrangler.toml  (값은 여기에 적지 않는다)
+name = "lms-turnstile-verify"
+main = "index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+# 이 화면에서 온 요청만 받는다.
+ALLOWED_ORIGINS = "https://kimhg1995.github.io"
+# 이 주소에서 발급된 토큰만 받는다. Turnstile 위젯의 허용 주소와 같아야 한다.
+TURNSTILE_HOSTNAMES = "kimhg1995.github.io"

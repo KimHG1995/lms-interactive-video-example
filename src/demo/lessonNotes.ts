@@ -1,6 +1,6 @@
 // 영상 아래 안내(교육 내용, 필독사항, 기기 조작 주의)에 쓸 문구를 지금 정책에서 만든다.
 // 영상이나 문제가 바뀌어도 고칠 것이 없도록, 영상에 딸린 내용은 facts 로만 받는다.
-import type { PlayerPolicy } from '../player/policy.ts';
+import { type PlayerPolicy, watchesAutomation } from '../player/policy.ts';
 import { clock } from './format.ts';
 
 export interface LessonFacts {
@@ -51,7 +51,8 @@ export function buildLessonNotes(policy: PlayerPolicy, facts: LessonFacts): Less
   if (!policy.solutions) badges.push('해답 보기 금지');
   if (policy.pauseWhenHidden) badges.push('탭 이동 시 정지');
   if (!policy.contextMenu) badges.push('우클릭 금지');
-  if (policy.detectAutomation) badges.push('자동 조작 감시');
+  if (watchesAutomation(policy)) badges.push('자동 조작 감시');
+  if (policy.challengeSuspicious) badges.push('의심 시 사람 확인');
 
   const must = [
     SEEK_RULES[policy.seek],
@@ -73,7 +74,10 @@ export function buildLessonNotes(policy: PlayerPolicy, facts: LessonFacts): Less
   if (policy.seek !== 'free' || policy.maxSpeed < 2 || policy.requireAnswer) {
     warnings.push('제한된 조작을 시도하면 막고 기록(우회한 조작은 원래대로 되돌림)');
   }
-  if (policy.detectAutomation) warnings.push('자동 조작 프로그램으로 의심되는 입력은 기록');
+  if (watchesAutomation(policy)) warnings.push('자동 조작 프로그램으로 의심되는 입력은 기록');
+  if (policy.challengeSuspicious) {
+    warnings.push('자동 조작으로 의심되는 클릭이 있으면 영상을 멈추고 사람인지 확인');
+  }
 
   return { composition: composition(facts), badges, must, warnings };
 }

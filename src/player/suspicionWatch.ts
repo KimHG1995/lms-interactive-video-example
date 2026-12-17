@@ -22,6 +22,8 @@ export function clickInternally(element: HTMLElement): void {
 export interface SuspicionWatch {
   /** 기록을 켜고 끈다. 꺼 둔 동안에도 포인터 위치는 따라가서, 켠 직후의 첫 클릭을 잘못 짚지 않는다. */
   update(enabled: boolean): void;
+  /** 포인터가 어디 있는지 모르게 됨 (예: 플레이어를 덮는 창이 떴다 사라짐). 다음 클릭을 건너뛴 것으로 잘못 짚지 않게 한다. */
+  forgetPointer(): void;
   destroy(): void;
 }
 
@@ -44,7 +46,7 @@ function describeTarget(target: EventTarget | null): string {
 export function attachSuspicionWatch({ iframe, instance, onSuspicion }: SuspicionWatchOptions): SuspicionWatch {
   const frameDocument = iframe.contentDocument;
   const frameWindow = iframe.contentWindow;
-  if (!frameDocument || !frameWindow) return { update() {}, destroy() {} };
+  if (!frameDocument || !frameWindow) return { update() {}, forgetPointer() {}, destroy() {} };
   const hostDocument = iframe.ownerDocument;
   const video = frameDocument.querySelector('video');
   const tracker = createSuspicionTracker();
@@ -131,6 +133,9 @@ export function attachSuspicionWatch({ iframe, instance, onSuspicion }: Suspicio
         webdriverReported = true;
         report({ kind: 'webdriver' });
       }
+    },
+    forgetPointer() {
+      tracker.leave();
     },
     destroy() {
       detached = true;

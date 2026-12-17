@@ -5,10 +5,14 @@ import {
   SPEED_LIMITS,
   type SeekMode,
   serializePolicy,
+  watchesAutomation,
 } from '../player/policy.ts';
-import type { BlockedAttempt, Progress, Suspicion } from '../player/types.ts';
+import type { BlockedAttempt, ChallengeEvent, Progress, Suspicion } from '../player/types.ts';
+import { summarizeChallenges } from './challengeText.ts';
 import { clock } from './format.ts';
 import { describeSuspicion } from './suspicionText.ts';
+import type { KeyState } from '../server/siteverify.ts';
+import { KEY_LABELS, describeKeys } from './turnstileTest.ts';
 
 const SEEK_LABELS: Record<SeekMode, { label: string; hint: string }> = {
   free: { label: '자유', hint: '어디로든 이동' },
@@ -17,12 +21,24 @@ const SEEK_LABELS: Record<SeekMode, { label: string; hint: string }> = {
 };
 const SPEED_LABELS: Record<number, string> = { 1: '1배속 고정', 1.5: '1.5배까지', 2: '2배까지' };
 
+/** 사람 확인을 로컬에서 시험하는 데 쓰는 것 */
+export interface ChallengeTest {
+  /** 플레이어의 재생 단추를 스크립트로 누른다 */
+  onScriptedClick: () => void;
+  /** 어떤 키로 확인하는지 (시험용, 실제, 미완성) */
+  keys: KeyState;
+  /** 위젯이 낸 토큰을 서버에서 검증하는지 */
+  verified: boolean;
+}
+
 interface Props {
   policy: PlayerPolicy;
   onChange: (policy: PlayerPolicy) => void;
   progress: Progress | null;
   blocked: BlockedAttempt[];
   suspicions: Suspicion[];
+  challenges: ChallengeEvent[];
+  challengeTest: ChallengeTest;
 }
 
 function describeBlocked(attempt: BlockedAttempt): string {
@@ -68,7 +84,15 @@ function Toggle({ label, hint, checked, onChange }: ToggleProps) {
   );
 }
 
-export function PolicyPanel({ policy, onChange, progress, blocked, suspicions }: Props) {
+export function PolicyPanel({
+  policy,
+  onChange,
+  progress,
+  blocked,
+  suspicions,
+  challenges,
+  challengeTest,
+}: Props) {
   const set = (patch: Partial<PlayerPolicy>) => onChange({ ...policy, ...patch });
   const query = serializePolicy(policy);
   const last = blocked.at(-1);
@@ -157,7 +181,25 @@ export function PolicyPanel({ policy, onChange, progress, blocked, suspicions }:
           checked={policy.detectAutomation}
           onChange={(detectAutomation) => set({ detectAutomation })}
         />
+        <Toggle
+          label="의심스러운 클릭에 사람 확인"
+          hint="스크립트 클릭, 경로 없는 클릭이 잡히면 멈추고 Cloudflare Turnstile 로 확인"
+          checked={policy.challengeSuspicious}
+          onChange={(challengeSuspicious) => set({ challengeSuspicious })}
+        />
       </fieldset>
+
+      {policy.challengeSuspicious && (
+        <fieldset className="choices">
+          <legend>사람 확인 시험</legend>
+          <button type="button" className="probe" onClick={challengeTest.onScriptedClick}>
+            스크립트 클릭 보내기
+          </button>
+          <p className="hint">
+            재생 단추를 스크립트로 눌러 확인 창을 띄웁니다. {describeKeys(challengeTest.keys, challengeTest.verified)}
+          </p>
+        </fieldset>
+      )}
 
       <fieldset className="choices">
         <legend>버튼 표시</legend>
@@ -186,13 +228,25 @@ export function PolicyPanel({ policy, onChange, progress, blocked, suspicions }:
         <div>
           <dt>의심 기록</dt>
           <dd>
-            {!policy.detectAutomation && suspicions.length === 0
+            {!watchesAutomation(policy) && suspicions.length === 0
               ? '꺼짐'
               : lastSuspicion
                 ? `${suspicions.length}건. 마지막: ${describeSuspicion(lastSuspicion)}`
                 : '없음'}
           </dd>
         </div>
+        <div>
+          <dt>사람 확인</dt>
+          <dd>
+            {!policy.challengeSuspicious && challenges.length === 0 ? '꺼짐' : summarizeChallenges(challenges)}
+          </dd>
+        </div>
+        {policy.challengeSuspicious && (
+          <div>
+            <dt>Turnstile 키</dt>
+            <dd>{KEY_LABELS[challengeTest.keys]}</dd>
+          </div>
+        )}
         <div>
           <dt>주소 플래그</dt>
           <dd>

@@ -4,14 +4,16 @@
 import { H5P as H5PStandalone } from 'h5p-standalone';
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 
+import { type Challenge, type ChallengeConfig, attachChallenge } from './challengeOverlay.ts';
 import { serveContent } from './contentOverride.ts';
 import { type H5PCore, installFullscreenFallback } from './fullscreenFallback.ts';
-import { DEFAULT_POLICY, type PlayerPolicy } from './policy.ts';
+import { DEFAULT_POLICY, type PlayerPolicy, watchesAutomation } from './policy.ts';
 import { type PolicyController, attachPolicyController } from './policyController.ts';
 import { QUESTION_DIALOG_CSS, keepQuestionOpen } from './questionDialog.ts';
 import { type SuspicionWatch, attachSuspicionWatch } from './suspicionWatch.ts';
 import type {
   BlockedAttempt,
+  ChallengeEvent,
   InteractiveVideoInstance,
   Progress,
   Suspicion,
@@ -40,8 +42,15 @@ export interface InteractiveVideoPlayerProps {
   onProgress?: (progress: Progress) => void;
   /** 정책 때문에 막거나 되돌린 조작 */
   onBlocked?: (attempt: BlockedAttempt) => void;
-  /** 자동 조작으로 의심되는 입력. policy.detectAutomation 이 켜져 있을 때만 불린다. */
+  /** 자동 조작으로 의심되는 입력. policy 의 detectAutomation 이나 challengeSuspicious 가 켜져 있을 때만 불린다. */
   onSuspicion?: (suspicion: Suspicion) => void;
+  /**
+   * 사람 확인(Cloudflare Turnstile) 설정. policy.challengeSuspicious 가 켜져 있을 때 쓴다.
+   * 없으면 의심 입력을 기록만 한다. 값이 같으면 같은 객체를 유지한다.
+   */
+  challenge?: ChallengeConfig;
+  /** 사람 확인을 띄움, 통과, 실패 */
+  onChallenge?: (event: ChallengeEvent) => void;
   /** H5P 가 플레이어 아래에 붙이는 막대(이용 권한 버튼)를 보일지. 기본값은 보임 */
   frame?: boolean;
   /** iframe 안에 추가로 넣을 CSS. 바깥 화면에 맞춰 색과 글꼴을 바꿀 때 쓴다. */
@@ -97,6 +106,8 @@ export function InteractiveVideoPlayer({
   onProgress,
   onBlocked,
   onSuspicion,
+  challenge,
+  onChallenge,
   frame = true,
   frameCss = '',
   ref,
@@ -106,12 +117,13 @@ export function InteractiveVideoPlayer({
   const instanceRef = useRef<InteractiveVideoInstance | null>(null);
   const controllerRef = useRef<PolicyController | null>(null);
   const watchRef = useRef<SuspicionWatch | null>(null);
+  const challengeRef = useRef<Challenge | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
 
   // 콜백과 정책이 바뀌었다고 플레이어를 다시 만들지 않도록 최신 값을 ref 로 읽는다.
-  const latest = useRef({ policy, onXapi, onProgress, onBlocked, onSuspicion });
+  const latest = useRef({ policy, onXapi, onProgress, onBlocked, onSuspicion, onChallenge });
   useEffect(() => {
-    latest.current = { policy, onXapi, onProgress, onBlocked, onSuspicion };
+    latest.current = { policy, onXapi, onProgress, onBlocked, onSuspicion, onChallenge };
   });
 
   useEffect(() => {
@@ -196,12 +208,24 @@ export function InteractiveVideoPlayer({
       const watch = attachSuspicionWatch({
         iframe,
         instance,
-        onSuspicion: (suspicion) => latest.current.onSuspicion?.(suspicion),
+        onSuspicion: (suspicion) => {
+          latest.current.onSuspicion?.(suspicion);
+          challenger.suspect(suspicion);
+        },
       });
       cleanups.push(() => watch.destroy());
+      // 감시 뒤에 붙인다. 감시가 의심스러운 클릭을 먼저 보고 기록한 다음에 잠금이 그 클릭을 삼킨다.
+      const challenger = attachChallenge({
+        iframe,
+        instance,
+        onEvent: (event) => latest.current.onChallenge?.(event),
+        onRelease: () => watch.forgetPointer(),
+      });
+      cleanups.push(() => challenger.destroy());
       instanceRef.current = instance;
       controllerRef.current = controller;
       watchRef.current = watch;
+      challengeRef.current = challenger;
       setStatus('ready');
     };
 
@@ -217,6 +241,7 @@ export function InteractiveVideoPlayer({
       instanceRef.current = null;
       controllerRef.current = null;
       watchRef.current = null;
+      challengeRef.current = null;
       host.remove();
     };
   }, [h5pPath, playerPath, content, frame]);
@@ -224,8 +249,9 @@ export function InteractiveVideoPlayer({
   useEffect(() => {
     if (status !== 'ready') return;
     controllerRef.current?.update(policy);
-    watchRef.current?.update(policy.detectAutomation);
-  }, [policy, status]);
+    watchRef.current?.update(watchesAutomation(policy));
+    challengeRef.current?.update(policy.challengeSuspicious && challenge ? challenge : null);
+  }, [policy, challenge, status]);
 
   useEffect(() => {
     const frameDocument = containerRef.current?.querySelector('iframe')?.contentDocument;
@@ -244,7 +270,8 @@ export function InteractiveVideoPlayer({
       jumpTo(seconds) {
         const instance = instanceRef.current;
         const target = Math.max(0, seconds);
-        if (!instance || instance.isSkippingProhibited(target)) return false;
+        // 사람 확인으로 잠가 둔 동안에는 옮기지 않는다.
+        if (!instance || challengeRef.current?.locked || instance.isSkippingProhibited(target)) return false;
         if (instance.dnb?.dialog?.isOpen()) instance.dnb.dialog.close(); // 열려 있던 문항은 닫고 간다
         instance.seek(target);
         instance.play();

@@ -26,14 +26,15 @@ Node 22.18 이상, `zip` 과 `unzip` 명령이 필요합니다 (macOS, Linux 기
 
 | 명령 | 하는 일 |
 | --- | --- |
-| `pnpm assets` | H5P 라이브러리 묶음과 영상을 `vendor/` 에 내려받음. 이미 있으면 건너뜀 (`--force` 로 다시 받음) |
+| `pnpm assets` | H5P 라이브러리 묶음과 영상을 `vendor/` 에, 화면 글꼴을 `public/fonts/` 에 내려받음. 이미 있으면 건너뜀 (`--force` 로 다시 받음) |
 | `pnpm h5p` | `h5p-content/` 로 H5P 패키지를 만들어 `public/` 에 둠 |
 | `pnpm dev` | `h5p` 후 Vite 개발 서버 |
 | `pnpm build` | `h5p`, 타입 검사 후 `dist/site/` 에 정적 사이트 생성 |
 | `pnpm preview` | `dist/site/` 를 띄워 확인 |
 | `pnpm test` | 제어 로직 단위 테스트 (`node --test`) |
-| `pnpm pages` | `build` 후 `dist/site/` 를 `gh-pages` 브랜치로 올려 GitHub Pages 에 배포 |
 | `pnpm artifact` | 재생에 필요한 파일만 추린 묶음을 `dist/artifact/` 에 만듦 (아래 "다른 곳에 올리기") |
+
+GitHub Pages 배포는 명령이 아니라 `main` 에 올리면 `.github/workflows/pages.yml` 이 합니다 (아래 "실제 키로 돌리기").
 
 ## 산출물
 
@@ -149,6 +150,7 @@ export async function createPool(h) {
 | `solutions` | `solutions` | `1` (기본), `0` | 채점 뒤의 "해답 보기" 버튼 |
 | `contextMenu` | `menu` | `1` (기본), `0` | 플레이어 위의 마우스 오른쪽 버튼 메뉴. 끄면 조작 막대와 문항 창에서도 막음 |
 | `detectAutomation` | `auto` | `0` (기본), `1` | 자동 조작으로 의심되는 입력을 기록. 막지는 않고 `onSuspicion` 으로 알림 |
+| `challengeSuspicious` | `captcha` | `0` (기본), `1` | 이벤트만 찍히는 클릭이 잡히면 영상을 멈추고 사람인지 확인 (Cloudflare Turnstile). 의심 입력도 함께 기록 |
 
 기본값은 아무것도 막지 않습니다. PIP(화면 속 화면)와 영상 화면 위의 오른쪽 버튼 메뉴는 플래그가 아닙니다.
 H5P 의 영상 플레이어가 늘 막습니다.
@@ -223,6 +225,149 @@ H5P 의 영상 플레이어가 늘 막습니다.
   스크립트를 고치면 끌 수도 있습니다.
 - 입력을 지켜보는 기능이므로 수강생에게 알려야 합니다. 미리보기 화면은 켜면 "기기 조작시 주의!" 에 문구를 넣습니다.
 
+### 의심스러운 클릭에 사람 확인
+
+`challengeSuspicious` 를 켜면, 위 표의 `scripted` 와 `pathless` 처럼 이벤트만 찍히고 사람의 마우스 움직임이 없는
+클릭이 잡혔을 때 영상을 멈추고 [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) 로 사람인지 확인합니다
+(`src/player/challenge.ts`, `challengeOverlay.ts`, `turnstile.ts`). 나머지 의심(`webdriver`, `fast-answer`,
+`regular-answers`)은 기록만 합니다.
+
+확인하는 동안에는 이렇게 됩니다.
+
+- 확인을 띄운 바로 그 클릭은 먹지 않습니다. 재생 중이었으면 멈추고, 통과하면 이어서 재생합니다.
+- 플레이어를 덮는 창을 띄우고 iframe 을 `inert` 로 만듭니다. 전체 화면 중에도 그 안에 뜹니다.
+- 플레이어 안으로 직접 보내는 클릭과 키 입력은 삼키고, 누가 영상을 재생시키면 다시 멈춥니다. `jumpTo` 도 먹지 않습니다.
+  잠긴 동안의 스크립트 클릭도 의심 기록에는 남습니다.
+- 위젯이 실패하거나 서버가 토큰을 거절하면 잠근 채로 두고 "다시 시도" 단추를 보입니다.
+  확인 도구를 불러오지 못했을 때도 잠근 채로 둡니다 (도구를 막아서 지나가는 것을 피하려는 선택입니다).
+- 띄움, 통과, 실패는 `onChallenge` 로 알립니다. 통과에는 걸린 시간과 서버 검증 여부가 실립니다.
+
+컴포넌트에는 사이트 키와 토큰 검증 함수를 넘깁니다.
+
+```tsx
+<InteractiveVideoPlayer
+  policy={{ ...DEFAULT_POLICY, challengeSuspicious: true }}
+  challenge={{
+    sitekey: '사이트 키',
+    // 위젯이 낸 토큰을 백엔드로 보내 Cloudflare 의 siteverify 로 검증한다. 닿지 못했으면 오류를 던진다.
+    verify: async (token, cause) => {
+      const response = await fetch('/api/turnstile/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token, cause }),
+      });
+      if (!response.ok) throw new Error('검증 서버에 닿지 못함');
+      return (await response.json()) as { success: boolean; code?: string };
+    },
+  }}
+  onChallenge={(event) => {
+    // { kind: 'opened' | 'passed' | 'failed', cause, at, ... } 감사 기록용
+  }}
+/>
+```
+
+`verify` 를 빼면 위젯의 통과만 믿습니다. 그러면 화면 쪽 스크립트가 통과 콜백을 직접 불러 뚫을 수 있으므로
+실제 서비스에서는 꼭 넣으세요. 백엔드가 할 일은 `src/server/siteverify.ts` 에 있습니다 (토큰과 비밀 키를
+`https://challenges.cloudflare.com/turnstile/v0/siteverify` 에 보내 `success` 를 확인). 토큰은 5분 동안 한 번만 쓸 수 있습니다.
+
+#### 로컬에서 시험하기
+
+키 없이 바로 돕니다. `pnpm dev` 로 띄우고 <http://127.0.0.1:4580/?captcha=1> 을 엽니다.
+
+1. 오른쪽 패널에서 "의심스러운 클릭에 사람 확인" 을 켭니다 (위 주소는 이미 켜져 있습니다).
+2. "스크립트 클릭 보내기" 를 누릅니다. 플레이어의 재생 단추를 `element.click()` 으로 눌러 확인 창을 띄웁니다.
+   개발자 도구 콘솔에서 직접 눌러도 되고, 원격 조종 도구나 AI 에이전트에게 플레이어를 조작하게 해도 됩니다.
+3. 결과는 패널 아래의 "사람 확인", "의심 기록" 에 적히고, 어떤 키로 도는지는 "Turnstile 키" 에 적힙니다.
+
+키가 없으면 Cloudflare 가 공개한 시험용 키로 돕니다. 시험용 키는 실제 판정을 하지 않고 늘 통과합니다
+(토큰도 고정된 가짜 값이고, 시험용 비밀 키만 그 토큰을 받습니다). 실패하는 경우는 주소에 값을 붙여서 봅니다.
+시험용 키일 때만 먹고, 화면에는 고르는 곳이 없습니다.
+
+| 주소 | 일어나는 일 |
+| --- | --- |
+| (기본) | 위젯이 잠깐 돌고 스스로 통과, 서버 검증도 통과 |
+| `turnstile=block` | 위젯이 사람으로 확인하지 못함. 잠근 채로 남음 |
+| `turnstile=interactive` | 체크 상자를 눌러야 통과 |
+| `turnstile=reject` | 위젯은 통과하지만 서버 검증에서 실패. 잠근 채로 남음 (개발 서버에서만) |
+
+개발 서버에는 토큰을 검증해 주는 `/api/turnstile/verify` 가 달려 있습니다 (`vite.config.ts`). 빌드한 정적 파일에는
+검증할 서버가 없으므로, 검증 주소(`VITE_TURNSTILE_VERIFY_URL`) 없이 빌드하면 위젯의 통과만 믿습니다.
+배포본은 아래처럼 따로 띄운 Worker 가 검증합니다.
+
+#### 실제 키로 돌리기
+
+Cloudflare 가 실제로 판정하게 하려면 자기 계정의 키가 필요합니다. 무료 요금제로 됩니다.
+GitHub Pages 에 올린 화면은 실제 키로 돕니다. 값은 세 가지이고 두는 곳이 다릅니다.
+
+| 값 | 두는 곳 | 쓰이는 곳 |
+| --- | --- | --- |
+| 사이트 키 | GitHub 저장소 시크릿 `TURNSTILE_SITEKEY` | 배포 워크플로가 빌드에 넣음. 화면 코드에 실리는 공개 값 |
+| 검증 주소 | GitHub 저장소 변수 `TURNSTILE_VERIFY_URL` | 배포 워크플로가 빌드에 넣음. 아래 Worker 의 주소 |
+| 비밀 키 | Cloudflare Worker 의 비밀 값 `TURNSTILE_SECRET` | Worker 가 `siteverify` 에 보냄. 저장소, 빌드, GitHub 에는 없음 |
+
+비밀 키는 GitHub 시크릿에 두지 않습니다. GitHub Pages 는 정적 파일만 내주므로 비밀 키를 쓸 곳이 없고, 빌드에 넣으면
+화면 코드에 실려 누구나 읽게 됩니다. 그래서 토큰 검증은 Cloudflare Worker 가 맡습니다
+(`worker/index.ts`, 하는 일은 `src/server/verifyEndpoint.ts`).
+
+- Worker 는 `worker/wrangler.toml` 의 `ALLOWED_ORIGINS` 에 적은 화면에서 온 `POST` 만 받습니다. 다른 출처에는 403 으로 답합니다.
+- Cloudflare 의 통과 답에 더해 토큰의 `action` 이 `suspicious-click` 인지, 발급 주소(`hostname`)가 `TURNSTILE_HOSTNAMES` 에
+  있는지도 봅니다. 다르면 `action-mismatch`, `hostname-mismatch` 로 거절합니다.
+- 위젯의 허용 주소(Cloudflare 의 호스트 이름)에는 배포 주소 하나만 둡니다. 다른 주소에서는 위젯이 뜨지 않습니다.
+- 출처 확인은 다른 웹 페이지가 검증 주소를 빌려 쓰는 것을 막을 뿐입니다. 브라우저 밖에서는 출처를 꾸밀 수 있습니다.
+  그런 요청을 막는 것은 토큰입니다. 이 위젯이, 허용한 주소에서, 이 용도로 낸 토큰만 통과합니다.
+
+Worker 는 처음 한 번, 그리고 그 코드를 고쳤을 때 올립니다. 비밀 키는 명령이 물어볼 때 넣습니다.
+
+```bash
+pnpm dlx wrangler@4 deploy --config worker/wrangler.toml
+```
+
+```bash
+pnpm dlx wrangler@4 secret put TURNSTILE_SECRET --config worker/wrangler.toml
+```
+
+화면은 `main` 에 올리면 `.github/workflows/pages.yml` 이 테스트와 빌드를 거쳐 `gh-pages` 브랜치로 배포합니다.
+`scripts/deploy-pages.mjs` 를 손으로 돌리면 키 없이 빌드한 화면이 올라가므로 `--local` 을 붙여야만 돕니다.
+
+#### 로컬에서 실제 키로 돌리기
+
+로컬은 기본으로 시험용 키로 돕니다. 이 저장소의 위젯은 배포 주소만 허용하므로 그 키를 로컬에 넣어도 위젯이 뜨지 않습니다.
+로컬에서 실제 판정을 보려면 로컬용 위젯을 따로 만듭니다.
+
+1. Cloudflare 대시보드의 Turnstile 에서 위젯을 만들고 허용 주소에 `localhost` 와 `127.0.0.1` 을 넣습니다.
+   운영에 쓰는 위젯에는 로컬 주소를 넣지 않습니다.
+2. `.env.example` 을 `.env.development.local` 로 복사해 사이트 키와 비밀 키를 채웁니다.
+3. 개발 서버가 스스로 다시 뜨고, 패널의 "Turnstile 키" 가 "실제 키" 로 바뀝니다.
+
+- `.env.development.local` 은 개발 서버만 읽습니다. 빌드에는 실리지 않고, `.gitignore` 로 저장소에서도 빠져 있습니다.
+- 비밀 키는 개발 서버의 검증 주소에서만 쓰고 화면 코드에는 들어가지 않습니다. 검증은 Worker 와 같은 기준으로 합니다.
+- 키가 한쪽만 있으면 "설정 미완성" 으로 적고 검증을 늘 실패시킵니다. 시험용 키와 실제 키는 서로의 토큰을 거절해서
+  섞어 쓸 수 없습니다.
+- 실제 키에서는 결과를 고를 수 없습니다. 자동화 브라우저는 봇으로 잡히므로 자동 검사는 시험용 키로 합니다
+  (환경 변수를 빈 값으로 주면 파일의 키를 덮어써서 시험용 키로 돕니다: `VITE_TURNSTILE_SITEKEY= TURNSTILE_SECRET= pnpm dev`).
+
+| 환경 변수 | 기본값 | 쓰이는 곳 |
+| --- | --- | --- |
+| `VITE_TURNSTILE_SITEKEY` | 없음 (시험용 키) | 위젯의 사이트 키. 배포 워크플로는 저장소 시크릿에서 넣음 |
+| `VITE_TURNSTILE_VERIFY_URL` | 개발 서버에서는 `./api/turnstile/verify`, 빌드에서는 없음 | 토큰을 검증해 줄 주소. 배포 워크플로는 저장소 변수에서 넣음 |
+| `TURNSTILE_SECRET` | 없음 (시험용 키) | 개발 서버가 `siteverify` 에 보내는 비밀 키. 화면 쪽 코드에는 들어가지 않음 |
+| `TURNSTILE_HOSTNAMES` | `localhost,127.0.0.1` | 개발 서버가 실제 키일 때 받아들일 토큰의 발급 주소 (쉼표로 구분) |
+
+#### 알아 둘 점
+
+- 사람도 걸립니다. 터치패드의 탭이나 원격 데스크톱처럼 경로 없이 누르는 경우입니다. 그때는 확인을 한 번 거치면 됩니다.
+  기록만 하는 것과 달리 수강을 멈추게 하므로, 켜기 전에 수강생에게 알리세요.
+- Turnstile 은 브라우저와 방문자가 사람으로 보이는지를 따집니다. 실제 키(관리형)로 띄워 봤을 때 자동화 브라우저와
+  에이전트가 조종하는 브라우저에는 스스로 통과시키지 않고 체크 상자를 냈습니다. 다만 몇 번의 관찰일 뿐이고,
+  사람이 쓰던 브라우저를 그대로 조종하거나 체크 상자까지 누르는 도구를 막아 준다는 뜻은 아닙니다. 그래서 이 확인은
+  "막는 장치" 라기보다 **멈춰 세우고 기록을 남기는 장치**로 보는 편이 안전합니다.
+  몇 번 띄웠고 얼마 만에 통과했는지를 서버에서 다른 기록과 함께 보세요.
+- 잠금은 페이지 안에만 있습니다. 새로 고치면 풀립니다. 실제로 막으려면 서버가 "확인 대기 중" 을 기억해 두고,
+  검증된 토큰이 오기 전에는 진도와 답안을 받지 않아야 합니다.
+- 위젯은 `challenges.cloudflare.com` 에서 스크립트와 iframe 을 불러옵니다. 플래그를 켠 때에만 불러옵니다.
+  CSP 를 쓰는 화면이면 `script-src` 와 `frame-src` 에 그 주소를 넣어야 하고, 외부 스크립트를 막는 곳
+  (Claude 아티팩트 등)에서는 돌지 않습니다. Cloudflare 로 수강생의 브라우저 정보가 가므로 개인정보 처리방침도 확인하세요.
+
 ### 한계
 
 - 전부 브라우저 안에서 도는 검사라 **억제 수단**입니다. 스크립트를 고치면 우회할 수 있습니다.
@@ -268,9 +413,15 @@ src/player/               자체 서비스로 가져갈 부분
   watchLog.ts                 실제 시청 구간, 시청 시간, 시청률 (순수 로직)
   suspicion.ts                자동 조작 의심 판단 (순수 로직)
   suspicionWatch.ts           플레이어 안의 입력과 문항 상태를 그 판단에 전하기
+  challenge.ts                사람 확인의 단계 (순수 로직)
+  challengeOverlay.ts         사람 확인 창과 잠금 (의심스러운 클릭이 잡히면 Turnstile 을 띄움)
+  turnstile.ts                Cloudflare Turnstile 스크립트 불러오기
   questionDialog.ts           문항 대화상자 손질 (단추 줄 고정, 화면이 바뀌어도 유지)
   contentOverride.ts          화면에서 만든 문항 내용을 h5p-standalone 에 넘기기
   fullscreenFallback.ts       전체 화면 보완
+src/server/siteverify.ts  Turnstile 토큰을 서버에서 검증, 시험용 키와 실제 키 가리기 (백엔드가 할 일의 예시)
+src/server/verifyEndpoint.ts  허용한 화면에서 온 토큰만 받아 검증하는 주소 (표준 Request, Response)
+worker/                   그 주소를 Cloudflare Worker 로 띄우는 진입 파일과 설정. 배포본의 토큰을 검증
 src/quiz/draw.ts          문제 은행에서 뽑기, 뽑은 문항을 콘텐츠에 끼우기 (순수 로직, 서버에서도 쓸 수 있음)
 src/demo/                 미리보기 화면 (수강 화면 모양의 안내, 제어 패널, 문항 구성표, 점수, xAPI 기록)
   lessonNotes.ts              안내 카드 문구를 정책에서 만드는 곳 (순수 로직)
@@ -279,11 +430,12 @@ src/App.tsx               미리보기 화면 조립
 h5p-content/content.mjs   퀴즈 내용. 문항, 시점, 좌표, 영상 파일, 화면에 적을 차시와 출처를 여기서 고친다
 h5p-content/l10n-ko.mjs   버튼, 피드백 같은 화면 문자열 보정
 h5p-content/captions.ko.vtt  자막
-scripts/fetch-assets.mjs  외부 자산 내려받기
+scripts/fetch-assets.mjs  외부 자산 내려받기 (H5P 라이브러리, 영상, 글꼴)
 scripts/build-h5p.mjs     패키지 조립과 .h5p 압축, lesson.json 만들기
 scripts/pack.mjs          어느 콘텐츠 묶음을 읽고 어디에 만들지 (LMS_PACK)
-scripts/deploy-pages.mjs  dist/site 를 gh-pages 브랜치로 배포
+scripts/deploy-pages.mjs  dist/site 를 gh-pages 브랜치로 배포 (배포 워크플로가 돌림)
 scripts/stage-artifact.mjs  재생에 필요한 파일만 추려 dist/artifact 에 담기
+.github/workflows/pages.yml  main 에 올리면 테스트, 빌드 후 GitHub Pages 로 배포
 vendor/                   내려받은 라이브러리와 영상 (git 제외)
 public/                   build-h5p 가 만든 것 (git 제외)
 private/                  공개하지 않는 콘텐츠 묶음. 결과도 이 안에만 만든다 (git 제외)
@@ -312,8 +464,9 @@ import { DEFAULT_POLICY } from './player/policy.ts';
     // 정책 때문에 막거나 되돌린 조작 (감사 기록용)
   }}
   onSuspicion={(suspicion) => {
-    // 자동 조작으로 의심되는 입력. policy.detectAutomation 이 켜져 있을 때만 불린다 (참고 기록용)
+    // 자동 조작으로 의심되는 입력. policy 의 detectAutomation 이나 challengeSuspicious 가 켜져 있을 때만 불린다
   }}
+  // challenge={{ sitekey, verify }} onChallenge={...} // 의심스러운 클릭에 사람 확인 (위의 해당 절)
   // content={뽑은문항으로바꾼내용} // content.json 대신 쓸 내용. 바뀌면 플레이어를 다시 만든다
 />;
 ```
@@ -328,7 +481,7 @@ H5P 는 영상이 화면 밖으로 완전히 나가면 재생을 멈추므로, �
   조작 막대와 버튼 색, 글꼴을 바깥 화면에 맞춥니다. Interactive Video 1.27 의 클래스 이름에 기대므로
   라이브러리 버전을 올리면 다시 확인해야 합니다.
 
-미리보기 화면의 글꼴은 Pretendard 입니다. `public/fonts/pretendard/PretendardVariable.woff2` 가 있으면 쓰고,
+미리보기 화면의 글꼴은 Pretendard 입니다. `pnpm assets` 가 `public/fonts/pretendard/PretendardVariable.woff2` 로 받아 두고,
 없으면 시스템 글꼴로 보입니다. 글꼴 파일은 소스 브랜치에 넣지 않습니다 (`.gitignore`).
 React 를 쓰지 않는다면 `policyController.ts` 의 `attachPolicyController({ iframe, instance, policy })` 를
 h5p-standalone 이 만든 iframe 에 직접 붙여도 됩니다.
@@ -404,7 +557,7 @@ LMS_PACK=private/이름 pnpm dev        # 그 묶음으로 미리보기
 LMS_PACK=private/이름 pnpm artifact   # private/이름/.build/artifact/ 에 올릴 묶음 만들기
 ```
 
-이렇게 만든 것은 `public/` 이나 `dist/site` 에 섞이지 않으므로 `pnpm pages` 로 배포되지 않습니다.
+이렇게 만든 것은 `public/` 이나 `dist/site` 에 섞이지 않고, `private/` 는 저장소에 없으므로 배포 워크플로에도 들어가지 않습니다.
 다른 묶음에서는 `.h5p 내려받기` 단추와 저장소 링크가 기본으로 빠집니다. `meta.lesson.blurb` 를 적으면
 `pnpm artifact` 가 아티팩트 소개 글로 씁니다.
 
@@ -442,8 +595,8 @@ LMS_PACK=private/이름 pnpm artifact   # private/이름/.build/artifact/ 에 �
 
 ## 검증 범위
 
-- 단위 테스트 88개: 정책 읽고 쓰기, 탐색 감시, 문제 풀이 확인, 시청 구간 집계, 안내 문구 생성, xAPI 점수 집계,
-  자동 조작 의심 판단, 문제 은행 뽑기, 문항 내용 넘기기.
+- 단위 테스트 154개: 정책 읽고 쓰기, 탐색 감시, 문제 풀이 확인, 시청 구간 집계, 안내 문구 생성, xAPI 점수 집계,
+  자동 조작 의심 판단, 사람 확인의 단계와 토큰 검증, 검증 주소의 요청 처리, 문제 은행 뽑기, 문항 내용 넘기기.
 - 헤드리스 Chromium 으로 개발 서버와 배포용 빌드를 각각 돌려 확인한 것: 세 가지 탐색 방식, 탐색 막대와
   `video.currentTime` 직접 변경 차단, 배속 제한, 자막과 전체 화면 버튼 켜고 끄기, 전체 화면 들어가고 나오기,
   객관식 풀이와 점수판, 답안 제출, 주소 플래그, 모바일 폭.
@@ -461,6 +614,13 @@ LMS_PACK=private/이름 pnpm artifact   # private/이름/.build/artifact/ 에 �
   1.5초 안의 채점을 적는지, 사람처럼 옮겨 가서 누른 클릭과 같은 자리를 다시 누른 클릭, 키보드 조작은 적지 않는지.
   검사 도구가 Playwright 라 그 범위에서만 확인했습니다. 원격 조종 프로그램이나 화면을 보고 누르는 AI 에이전트가
   실제로 걸리는지, 보조 기기를 쓰는 사람이 얼마나 걸리는지는 확인하지 못했습니다.
+- 사람 확인: 동작은 Cloudflare 의 시험용 키로 개발 서버에서 확인했습니다. 스크립트 클릭과 경로 없는 클릭에 창이 뜨고
+  그 클릭이 먹지 않는지, 사람처럼 누른 클릭에는 뜨지 않는지, 통과하면 서버 검증을 거쳐 풀리고 재생 중이었으면
+  이어지는지, 위젯 실패, 서버 거절, 검증 서버 장애, 확인 도구를 불러오지 못한 경우에 잠근 채로 남는지,
+  잠긴 동안 스크립트 클릭, 키 입력, 직접 재생, `jumpTo` 가 먹지 않는지, 전체 화면과 320px, 390px 폭에서 창이 다 보이는지.
+  실제 키로는 위젯이 localhost 에서 뜨는 것, 자동화 브라우저에 체크 상자를 내는 것, 서버가 실제 비밀 키로 가짜 토큰을
+  거절하는 것까지 확인했습니다. 체크 상자를 직접 눌러 통과한 뒤의 서버 검증, 원격 조종 도구나 화면을 보고 누르는
+  AI 에이전트가 실제로 걸리는지는 확인하지 못했습니다.
 - 문제 은행: 문제 은행이 있는 묶음(구간 4개, 문제 22개, 유형 5가지)으로 확인했습니다. 새로 고칠 때마다 구성이 바뀌는지,
   한 번에 나오는 유형이 겹치지 않는지, `?seed=` 로 같은 구성이 다시 나오는지, "다시 뽑기" 뒤에 플레이어가 하나만 남는지,
   22개 문제를 모두 영상에서 열어 정답을 넣으면 만점이 나오는지, 마지막 문제 뒤에 제출 화면이 뜨는지.
@@ -482,5 +642,5 @@ LMS_PACK=private/이름 pnpm artifact   # private/이름/.build/artifact/ 에 �
 - 플레이어: [h5p-standalone](https://github.com/tunapanda/h5p-standalone) 3.8.2, MIT.
 - 화면: React 19, Vite 8.
 - 글꼴: [Pretendard](https://github.com/orioncactus/pretendard), SIL Open Font License 1.1.
-  소스 브랜치에는 넣지 않고, `public/fonts/` 에 둔 채로 빌드하면 배포본에 함께 실립니다.
+  소스 브랜치에는 넣지 않고, `pnpm assets` 가 1.3.9 판을 `public/fonts/` 에 받아 두면 빌드할 때 배포본에 함께 실립니다.
 - 퀴즈 문항과 자막은 이 저장소에서 새로 작성했습니다.
