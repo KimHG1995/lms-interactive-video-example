@@ -1,0 +1,77 @@
+// 영상 아래 안내(교육 내용, 필독사항, 기기 조작 주의)에 쓸 문구를 지금 정책에서 만든다.
+// 영상이나 문제가 바뀌어도 고칠 것이 없도록, 영상에 딸린 내용은 facts 로만 받는다.
+import type { PlayerPolicy } from '../player/policy.ts';
+import { clock } from './format.ts';
+
+export interface LessonFacts {
+  /** 영상 길이 (초). 아직 모르면 0 */
+  duration: number;
+  /** 채점되는 문항의 유형 이름. 나오는 순서대로 */
+  questionTypes: readonly string[];
+}
+
+export interface LessonNotes {
+  /** 구성 요약 한 줄. 예: 영상 1:06, 문제 6개(객관식, 참/거짓) */
+  composition: string;
+  /** 지금 걸려 있는 제한을 짧게 적은 꼬리표 */
+  badges: string[];
+  /** 교육수강 필독사항 */
+  must: string[];
+  /** 기기 조작시 주의 */
+  warnings: string[];
+}
+
+const SEEK_RULES = {
+  free: '탐색 막대로 원하는 위치로 이동 가능',
+  watched: '이미 본 구간까지만 이동 가능(앞으로 건너뛰기 불가)',
+  locked: '탐색 막대, 되감기, 책갈피 사용 불가(처음부터 순서대로 시청)',
+} as const;
+
+function composition({ duration, questionTypes }: LessonFacts): string {
+  const types = [...new Set(questionTypes)];
+  const questions = questionTypes.length > 0 ? `문제 ${questionTypes.length}개(${types.join(', ')})` : '문제 없음';
+  return duration > 0 ? `영상 ${clock(duration)}, ${questions}` : questions;
+}
+
+function reviewRule({ retry, solutions }: PlayerPolicy): string {
+  if (retry && solutions) return '채점 후 다시 풀기, 해답 보기 가능';
+  if (retry) return '채점 후 다시 풀기 가능, 해답 보기 미제공';
+  if (solutions) return '문제는 한 번만 풀 수 있음(다시 풀기 불가), 채점 후 해답 보기 가능';
+  return '문제는 한 번만 풀 수 있음(다시 풀기, 해답 보기 불가)';
+}
+
+export function buildLessonNotes(policy: PlayerPolicy, facts: LessonFacts): LessonNotes {
+  const badges: string[] = [];
+  if (policy.seek === 'watched') badges.push('건너뛰기 금지');
+  if (policy.seek === 'locked') badges.push('탐색 잠금');
+  if (policy.maxSpeed === 1) badges.push('1배속 고정');
+  else if (policy.maxSpeed < 2) badges.push(`배속 ${policy.maxSpeed}배까지`);
+  if (policy.requireAnswer) badges.push('문제 풀이 필수');
+  if (!policy.retry) badges.push('다시 풀기 금지');
+  if (!policy.solutions) badges.push('해답 보기 금지');
+  if (policy.pauseWhenHidden) badges.push('탭 이동 시 정지');
+  if (!policy.contextMenu) badges.push('우클릭 금지');
+
+  const must = [
+    SEEK_RULES[policy.seek],
+    policy.maxSpeed === 1 ? '재생 속도는 1배속 고정' : `재생 속도는 최대 ${policy.maxSpeed}배까지 선택 가능`,
+    policy.requireAnswer
+      ? '문제가 나오면 풀어야 재생 가능(건너뛰면 문제 위치로 되돌림)'
+      : '문제가 나오면 영상이 멈추며, 풀지 않고 넘어갈 수 있음',
+    reviewRule(policy),
+    '마지막 제출 화면에서 답안을 제출해야 점수 확정',
+  ];
+
+  // PIP 는 플래그가 아니다. H5P 플레이어가 늘 막는다 (PIP 에서는 문항이 보이지 않는다).
+  const warnings = ['PIP(화면 속 화면) 모드 사용 불가'];
+  if (policy.pauseWhenHidden) warnings.push('다른 탭으로 이동하거나 창을 내리면 영상이 멈춤');
+  if (!policy.contextMenu) warnings.push('마우스 오른쪽 버튼 메뉴 사용 불가');
+  if (!policy.captions) warnings.push('자막 버튼 미제공');
+  if (!policy.fullscreen) warnings.push('전체 화면 버튼 미제공');
+  // 화면 조작을 거치지 않은 변경을 되돌리는 검사가 돌고 있을 때만 알린다.
+  if (policy.seek !== 'free' || policy.maxSpeed < 2 || policy.requireAnswer) {
+    warnings.push('제한을 우회한 조작은 원래대로 되돌리고 기록');
+  }
+
+  return { composition: composition(facts), badges, must, warnings };
+}

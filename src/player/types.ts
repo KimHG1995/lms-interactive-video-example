@@ -15,8 +15,22 @@ interface JQueryish {
   slider(action: 'enable' | 'disable'): unknown;
 }
 
+/** 영상 위에 나오는 문항 하나 (H5P.InteractiveVideo 의 Interaction) */
+export interface H5PInteraction {
+  /** 보이는 구간 (초). to 는 사라지는 시각이다. */
+  getDuration(): { from: number; to: number };
+  /** 채점되는 문항인지. 텍스트, 그림 같은 안내는 false */
+  isAnswerable(): boolean;
+  /** 이 문항이 마지막으로 낸 xAPI 동사. 채점하면 answered 나 completed 가 된다. */
+  getLastXAPIVerb(): string | undefined;
+  on(type: 'xAPI', listener: (event: { getVerb(): string }) => void): void;
+}
+
 /** H5P.InteractiveVideo 인스턴스 (iframe 안의 H5P.instances[0]) */
 export interface InteractiveVideoInstance {
+  interactions?: H5PInteraction[];
+  /** H5P 이벤트를 낸다. 'resize' 를 내면 iframe 높이를 다시 잰다 */
+  trigger?(event: string): void;
   video: H5PVideo;
   controls?: { $slider?: JQueryish };
   /** override.preventSkippingMode. 탐색할 때마다 읽으므로 재생 중에 바꿔도 적용된다. */
@@ -25,6 +39,8 @@ export interface InteractiveVideoInstance {
   maxTimeReached: number;
   isSkippingProhibited(time?: number): boolean;
   seek(time: number, options?: { force?: boolean }): void;
+  /** 그 시각에 맞춰 탐색 막대와 문항 표시를 갱신한다. once 가 true 면 한 번만 한다. */
+  timeUpdate?(time: number, once?: boolean): void;
   play(): void;
   pause(): void;
   showPreventSkippingMessage?(position: { x: number; y?: number }, message?: string): void;
@@ -61,7 +77,9 @@ export interface Progress {
 /** 정책 때문에 막은 조작 */
 export type BlockedAttempt =
   | { kind: 'seek'; from: number; to: number }
-  | { kind: 'speed'; from: number; to: number };
+  | { kind: 'speed'; from: number; to: number }
+  /** 풀지 않은 문제(from)를 두고 재생하거나 to 까지 건너뛰려 해서 문제 위치에 붙잡음 */
+  | { kind: 'answer'; from: number; to: number };
 
 declare global {
   interface Window {

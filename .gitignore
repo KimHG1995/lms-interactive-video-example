@@ -6,3 +6,5 @@ public/h5p/
 public/player/
 public/*.h5p
 .DS_Store
+# 글꼴 파일은 저장소에 넣지 않는다. 없으면 시스템 글꼴로 보인다.
+public/fonts/

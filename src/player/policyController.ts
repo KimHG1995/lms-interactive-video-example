@@ -1,11 +1,12 @@
 // 정책(PlayerPolicy)을 돌고 있는 H5P Interactive Video 에 적용한다.
 // 플레이어를 다시 만들지 않고 재생 중에 바꿀 수 있게, 세 군데를 함께 건드린다.
-//   1. H5P 인스턴스: preventSkippingMode 와 탐색 막대(jQuery UI 슬라이더)
+//   1. H5P 인스턴스: preventSkippingMode 와 탐색 막대(jQuery UI 슬라이더), 문항의 채점 여부
 //   2. iframe 안의 CSS: 숨길 버튼과 배속 항목
-//   3. <video> 요소: 화면 조작을 우회한 탐색, 배속 변경을 되돌린다 (seekGuard)
+//   3. <video> 요소: 화면 조작을 우회한 탐색, 배속 변경, 문제 건너뛰기를 되돌린다 (seekGuard, answerGate)
+import { GATE_SLACK, pendingItem } from './answerGate.ts';
 import { type PlayerPolicy, hiddenRates, skippingModeOf } from './policy.ts';
 import { createSeekGuard } from './seekGuard.ts';
-import type { BlockedAttempt, InteractiveVideoInstance, Progress } from './types.ts';
+import type { BlockedAttempt, H5PInteraction, InteractiveVideoInstance, Progress } from './types.ts';
 
 // body 의 data-lms-* 속성에 따라 조작 막대의 버튼을 감춘다.
 // 버튼은 영상이 준비되거나 자막이 실린 뒤에야 생기기도 해서, 요소를 직접 건드리지 않고 CSS 로 둔다.
@@ -20,9 +21,24 @@ body[data-lms-speed="off"] .h5p-playbackRate { display: none !important; }
 body[data-lms-captions="off"] .h5p-captions { display: none !important; }
 body[data-lms-fullscreen="off"] .h5p-controls .h5p-fullscreen,
 body[data-lms-fullscreen="off"] .h5p-enable-fullscreen { display: none !important; }
+/* 채점 뒤에 나오는 "다시 시도", "해답 보기" 버튼 (H5P.Question 을 쓰는 문항 유형 공통) */
+body[data-lms-retry="off"] .h5p-question-try-again { display: none !important; }
+body[data-lms-solutions="off"] .h5p-question-show-solution { display: none !important; }
 /* 창 채우기(semi fullscreen)일 때 영상 위아래 여백을 흰색 대신 검정으로 */
 .h5p-container.h5p-semi-fullscreen { background-color: #000; }
+/* 막은 조작을 영상 위쪽에 잠깐 알린다. 탐색 막대 위는 자막에 가려서 쓰지 않는다. */
+.lms-notice {
+  position: absolute; top: 14px; left: 50%; z-index: 30; transform: translateX(-50%);
+  max-width: calc(100% - 28px); padding: 8px 14px; border-radius: 8px;
+  background: rgba(0, 0, 0, 0.85); color: #fff; font-size: 14px; line-height: 1.4; text-align: center;
+  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.2s, visibility 0s 0.2s;
+}
+.lms-notice.lms-show { opacity: 1; visibility: visible; transition: opacity 0.2s; }
 `;
+
+/** 풀지 않은 문제를 두고 재생하거나 지나치려 할 때 영상 위에 띄우는 문구 */
+const ANSWER_FIRST = '문제를 풀어야 재생할 수 있습니다.';
+const GRADED_VERBS = ['answered', 'completed'];
 
 export interface PolicyController {
   update(policy: PlayerPolicy): void;
@@ -87,10 +103,14 @@ export function attachPolicyController(options: PolicyControllerOptions): Policy
     };
 
     listen(video, 'timeupdate', () => {
-      if (!video.seeking) guard.onTimeUpdate(video.currentTime);
+      // 풀지 않은 문제를 지나친 위치는 "본 곳"으로 세지 않는다.
+      if (!video.seeking && !enforceAnswerGate()) guard.onTimeUpdate(video.currentTime);
       report();
     });
-    listen(video, 'ended', () => guard.onEnded());
+    listen(video, 'ended', () => {
+      // 마지막 문항을 풀지 않고 끝까지 간 경우도 붙잡는다.
+      if (!enforceAnswerGate()) guard.onEnded();
+    });
     listen(video, 'seeking', () => {
       const target = video.currentTime;
       const back = guard.onSeek(target, performance.now());
@@ -111,6 +131,96 @@ export function attachPolicyController(options: PolicyControllerOptions): Policy
       if (!policy.captions) hideCaptions();
     });
   }
+
+  // ── 문제를 풀어야 진행: 채점된 문항을 적어 두고, 풀지 않은 문항이 나오면 풀 때까지 재생을 붙잡는다.
+  const answered = new Set<H5PInteraction>();
+  // H5P 의 off() 는 iframe 쪽 Function 으로 instanceof 검사를 해서, 바깥 창에서 만든 함수를 넘기면 오류를 낸다.
+  // 그래서 리스너를 떼지 않고, 제어기를 뗀 뒤에는 아무 일도 하지 않게 둔다. 리스너는 인스턴스와 함께 사라진다.
+  let detached = false;
+  cleanups.push(() => {
+    detached = true;
+  });
+  for (const interaction of instance.interactions ?? []) {
+    if (!interaction.isAnswerable()) continue;
+    if (GRADED_VERBS.includes(interaction.getLastXAPIVerb() ?? '')) answered.add(interaction);
+    // 다시 풀려고 답을 고치면 마지막 동사가 interacted 로 바뀌므로, 채점된 순간을 따로 적는다.
+    interaction.on('xAPI', (event) => {
+      if (!detached && GRADED_VERBS.includes(event.getVerb())) answered.add(interaction);
+    });
+  }
+  // ── 영상 위 알림
+  let notice: HTMLElement | null = null;
+  let noticeTimer = 0;
+  function showNotice(text: string) {
+    const host = frameDocument!.querySelector('.h5p-interactive-video');
+    if (!host) return;
+    if (!notice) {
+      notice = frameDocument!.createElement('div');
+      notice.className = 'lms-notice';
+      notice.setAttribute('role', 'status');
+      host.append(notice);
+    }
+    notice.textContent = text;
+    notice.classList.add('lms-show');
+    window.clearTimeout(noticeTimer);
+    noticeTimer = window.setTimeout(() => notice?.classList.remove('lms-show'), 2500);
+  }
+  cleanups.push(() => {
+    window.clearTimeout(noticeTimer);
+    notice?.remove();
+  });
+
+  /** 마지막으로 알린 붙잡기. 건너뛴 뒤 이어지는 재생처럼 한 번의 조작이 두 번 기록되지 않게 한다. */
+  let lastHold = { from: -1, at: 0 };
+  /**
+   * 풀지 않은 문제가 나와 있으면 재생을 붙잡고, 지나쳤으면 그 문제로 되돌린다.
+   * playRequested 는 수강자가 재생을 누른 경우다. 지나친 위치를 되돌렸으면 true 를 돌려준다.
+   */
+  function enforceAnswerGate(playRequested = false): boolean {
+    if (!video || !policy.requireAnswer) return false;
+    const items = (instance.interactions ?? [])
+      .filter((interaction) => interaction.isAnswerable())
+      .map((interaction) => ({ from: interaction.getDuration().from, answered: answered.has(interaction) }));
+    const pending = pendingItem(items, video.currentTime, GATE_SLACK * Math.max(1, video.playbackRate));
+    if (!pending) return false;
+    const { item, passed } = pending;
+    const attempted = video.currentTime;
+    if (!video.paused) instance.pause();
+    // 문항이 막 나온 자리에 멈춰 있는 것은 정상이다. 재생을 누르거나 지나쳤을 때만 알리고 기록한다.
+    if (!passed && !playRequested) return false;
+    if (passed) {
+      // 문항이 나오는 시각으로 되돌린다. 막힌 방향의 이동이라 강제로 옮긴다.
+      instance.seek(item.from, { force: true });
+      // 멈춰 있을 때는 H5P 가 문항 표시를 스스로 갱신하지 않아서, 옮긴 시각에 맞춰 다시 그리게 한다.
+      instance.timeUpdate?.(item.from, true);
+      instance.maxTimeReached = Math.min(instance.maxTimeReached, Math.max(guard.maxWatched, item.from));
+    }
+    showNotice(ANSWER_FIRST);
+    const now = Date.now();
+    if (lastHold.from !== item.from || now - lastHold.at > 1000) {
+      onBlocked?.({ kind: 'answer', from: item.from, to: attempted });
+    }
+    lastHold = { from: item.from, at: now };
+    return passed;
+  }
+  if (video) {
+    // 문제가 나와 있을 때 재생을 누르면 바로 다시 멈춘다. 재생이 실제로 시작된 뒤(playing)에 멈춰야
+    // play() 가 거부되지 않는다. 버퍼링 뒤의 playing 과 구분하려고 play 를 먼저 적어 둔다.
+    let playRequested = false;
+    listen(video, 'play', () => {
+      playRequested = true;
+    });
+    listen(video, 'playing', () => {
+      if (!playRequested) return;
+      playRequested = false;
+      enforceAnswerGate(true);
+    });
+  }
+
+  // ── 플레이어 위의 오른쪽 버튼 메뉴. 영상 화면 위는 H5P 가 늘 막고, 여기서는 조작 막대와 문항 창까지 막는다.
+  listen(frameDocument, 'contextmenu', (event) => {
+    if (!policy.contextMenu) event.preventDefault();
+  });
 
   let captionTrack = -1;
   function hideCaptions() {
@@ -155,6 +265,8 @@ export function attachPolicyController(options: PolicyControllerOptions): Policy
     flags.lmsSpeed = next.maxSpeed > 1 ? 'on' : 'off';
     flags.lmsCaptions = next.captions ? 'on' : 'off';
     flags.lmsFullscreen = next.fullscreen ? 'on' : 'off';
+    flags.lmsRetry = next.retry ? 'on' : 'off';
+    flags.lmsSolutions = next.solutions ? 'on' : 'off';
 
     const rates = instance.video.getPlaybackRates?.() ?? [];
     style.textContent =
@@ -166,6 +278,9 @@ export function attachPolicyController(options: PolicyControllerOptions): Policy
     if (video && video.playbackRate > next.maxSpeed) instance.video.setPlaybackRate(next.maxSpeed);
     if (!next.captions) hideCaptions();
     else if (captionsChanged) restoreCaptions();
+
+    // 이미 지나친 미응답 문항이 있으면 켜는 순간 그 문항으로 돌아간다.
+    enforceAnswerGate();
   }
 
   update(options.policy);
@@ -179,6 +294,8 @@ export function attachPolicyController(options: PolicyControllerOptions): Policy
       delete flags.lmsSpeed;
       delete flags.lmsCaptions;
       delete flags.lmsFullscreen;
+      delete flags.lmsRetry;
+      delete flags.lmsSolutions;
     },
   };
 }

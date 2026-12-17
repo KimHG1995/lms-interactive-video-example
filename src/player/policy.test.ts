@@ -21,11 +21,17 @@ test('기본 정책은 아무것도 막지 않는다', () => {
     captions: true,
     fullscreen: true,
     pauseWhenHidden: false,
+    requireAnswer: false,
+    retry: true,
+    solutions: true,
+    contextMenu: true,
   });
 });
 
 test('주소의 플래그를 정책으로 읽는다', () => {
-  const policy = parsePolicy('?seek=locked&speed=1.5&captions=0&fullscreen=0&pauseHidden=1');
+  const policy = parsePolicy(
+    '?seek=locked&speed=1.5&captions=0&fullscreen=0&pauseHidden=1&answer=1&retry=0&solutions=0&menu=0',
+  );
 
   assert.deepEqual(policy, {
     seek: 'locked',
@@ -33,11 +39,17 @@ test('주소의 플래그를 정책으로 읽는다', () => {
     captions: false,
     fullscreen: false,
     pauseWhenHidden: true,
+    requireAnswer: true,
+    retry: false,
+    solutions: false,
+    contextMenu: false,
   });
 });
 
 test('모르는 값은 무시하고 기본값을 쓴다', () => {
-  const policy = parsePolicy('?seek=whatever&speed=9&captions=maybe&fullscreen=&pauseHidden=yes');
+  const policy = parsePolicy(
+    '?seek=whatever&speed=9&captions=maybe&fullscreen=&pauseHidden=yes&answer=2&retry=no&solutions=&menu=off',
+  );
 
   assert.deepEqual(policy, DEFAULT_POLICY);
 });
@@ -48,6 +60,10 @@ test('기본값과 다른 플래그만 주소에 남긴다', () => {
     serializePolicy({ ...DEFAULT_POLICY, seek: 'watched', maxSpeed: 1 }),
     'seek=watched&speed=1',
   );
+  assert.equal(
+    serializePolicy({ ...DEFAULT_POLICY, requireAnswer: true, retry: false, contextMenu: false }),
+    'answer=1&retry=0&menu=0',
+  );
 });
 
 test('주소로 바꿨다가 다시 읽으면 같은 정책이다', () => {
@@ -57,6 +73,10 @@ test('주소로 바꿨다가 다시 읽으면 같은 정책이다', () => {
     captions: false,
     fullscreen: false,
     pauseWhenHidden: true,
+    requireAnswer: true,
+    retry: false,
+    solutions: false,
+    contextMenu: false,
   };
 
   assert.deepEqual(parsePolicy(`?${serializePolicy(strict)}`), strict);

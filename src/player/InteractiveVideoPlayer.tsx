@@ -31,6 +31,10 @@ export interface InteractiveVideoPlayerProps {
   onProgress?: (progress: Progress) => void;
   /** 정책 때문에 되돌린 조작 */
   onBlocked?: (attempt: BlockedAttempt) => void;
+  /** H5P 가 플레이어 아래에 붙이는 막대(이용 권한 버튼)를 보일지. 기본값은 보임 */
+  frame?: boolean;
+  /** iframe 안에 추가로 넣을 CSS. 바깥 화면에 맞춰 색과 글꼴을 바꿀 때 쓴다. */
+  frameCss?: string;
   ref?: Ref<PlayerHandle>;
   className?: string;
 }
@@ -80,6 +84,8 @@ export function InteractiveVideoPlayer({
   onXapi,
   onProgress,
   onBlocked,
+  frame = true,
+  frameCss = '',
   ref,
   className,
 }: InteractiveVideoPlayerProps) {
@@ -111,8 +117,8 @@ export function InteractiveVideoPlayer({
         h5pJsonPath: h5pPath,
         frameJs: `${playerPath}/frame.bundle.js`,
         frameCss: `${playerPath}/styles/h5p.css`,
-        frame: true,
-        copyright: true,
+        frame,
+        copyright: frame,
         fullScreen: true,
         // 하위 문항의 문장은 여기에 ?subContentId=... 가 붙은 id 로 나온다.
         xAPIObjectIRI: new URL(`${h5pPath}/`, document.baseURI).href,
@@ -175,11 +181,22 @@ export function InteractiveVideoPlayer({
       controllerRef.current = null;
       host.remove();
     };
-  }, [h5pPath, playerPath]);
+  }, [h5pPath, playerPath, frame]);
 
   useEffect(() => {
     if (status === 'ready') controllerRef.current?.update(policy);
   }, [policy, status]);
+
+  useEffect(() => {
+    const frameDocument = containerRef.current?.querySelector('iframe')?.contentDocument;
+    if (status !== 'ready' || !frameDocument || !frameCss) return;
+    const style = frameDocument.createElement('style');
+    style.textContent = frameCss;
+    frameDocument.head.append(style);
+    // 글꼴이나 여백이 바뀌면 높이가 달라질 수 있어 H5P 에 다시 재게 한다.
+    instanceRef.current?.trigger?.('resize');
+    return () => style.remove();
+  }, [frameCss, status]);
 
   useImperativeHandle(
     ref,

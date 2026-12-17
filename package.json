@@ -12,7 +12,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"src/**/*.test.ts\"",
-    "pages": "pnpm run build && node scripts/deploy-pages.mjs"
+    "pages": "pnpm run build && node scripts/deploy-pages.mjs",
+    "artifact": "node scripts/build-h5p.mjs && tsc --noEmit && node scripts/stage-artifact.mjs"
   },
   "engines": {
     "node": ">=22.18"

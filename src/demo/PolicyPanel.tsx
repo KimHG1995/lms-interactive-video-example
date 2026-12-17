@@ -24,9 +24,35 @@ interface Props {
 }
 
 function describeBlocked(attempt: BlockedAttempt): string {
-  return attempt.kind === 'seek'
-    ? `${clock(attempt.to)} 로 이동하려던 것을 ${clock(attempt.from)} 로 되돌림`
-    : `${attempt.to}배속을 ${attempt.from}배속으로 되돌림`;
+  switch (attempt.kind) {
+    case 'seek':
+      return `${clock(attempt.to)} 로 이동하려던 것을 ${clock(attempt.from)} 로 되돌림`;
+    case 'speed':
+      return `${attempt.to}배속을 ${attempt.from}배속으로 되돌림`;
+    case 'answer':
+      return attempt.to - attempt.from < 1
+        ? `${clock(attempt.from)} 의 문제를 풀지 않고 재생하려던 것을 막음`
+        : `문제를 풀지 않고 ${clock(attempt.to)} 까지 가서 ${clock(attempt.from)} 의 문제로 되돌림`;
+  }
+}
+
+interface ToggleProps {
+  label: string;
+  hint?: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}
+
+function Toggle({ label, hint, checked, onChange }: ToggleProps) {
+  return (
+    <label className="choice">
+      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      <span>
+        <strong>{label}</strong>
+        {hint && <small>{hint}</small>}
+      </span>
+    </label>
+  );
 }
 
 export function PolicyPanel({ policy, onChange, progress, blocked }: Props) {
@@ -37,7 +63,9 @@ export function PolicyPanel({ policy, onChange, progress, blocked }: Props) {
   return (
     <section className="card">
       <h2>플레이어 제어</h2>
-      <p className="hint">건너뛰기 같은 부정 수강을 막는 플래그입니다. 바꾸면 재생 중에도 바로 적용됩니다.</p>
+      <p className="hint">
+        건너뛰기 같은 부정 수강을 막는 플래그입니다. 바꾸면 재생 중에도 바로 적용되고, 왼쪽 안내 문구도 따라 바뀝니다.
+      </p>
 
       <fieldset className="choices">
         <legend>타임라인 탐색</legend>
@@ -75,38 +103,48 @@ export function PolicyPanel({ policy, onChange, progress, blocked }: Props) {
       </fieldset>
 
       <fieldset className="choices">
-        <legend>버튼과 동작</legend>
-        <label className="choice">
-          <input
-            type="checkbox"
-            checked={policy.captions}
-            onChange={(event) => set({ captions: event.target.checked })}
-          />
-          <span>
-            <strong>자막</strong>
-          </span>
-        </label>
-        <label className="choice">
-          <input
-            type="checkbox"
-            checked={policy.fullscreen}
-            onChange={(event) => set({ fullscreen: event.target.checked })}
-          />
-          <span>
-            <strong>전체 화면</strong>
-          </span>
-        </label>
-        <label className="choice">
-          <input
-            type="checkbox"
-            checked={policy.pauseWhenHidden}
-            onChange={(event) => set({ pauseWhenHidden: event.target.checked })}
-          />
-          <span>
-            <strong>다른 탭으로 가면 멈춤</strong>
-          </span>
-        </label>
+        <legend>문항 제한</legend>
+        <Toggle
+          label="문제를 풀어야 진행"
+          hint="풀기 전에는 재생 불가, 건너뛰면 되돌림"
+          checked={policy.requireAnswer}
+          onChange={(requireAnswer) => set({ requireAnswer })}
+        />
+        <Toggle
+          label="다시 풀기 금지"
+          hint="한 번만 풀 수 있음"
+          checked={!policy.retry}
+          onChange={(blocked) => set({ retry: !blocked })}
+        />
+        <Toggle
+          label="해답 보기 금지"
+          hint="해답 버튼 숨김"
+          checked={!policy.solutions}
+          onChange={(blocked) => set({ solutions: !blocked })}
+        />
       </fieldset>
+
+      <fieldset className="choices">
+        <legend>기기 조작 제한</legend>
+        <Toggle
+          label="우클릭 금지"
+          hint="수강 화면 전체에서 막음"
+          checked={!policy.contextMenu}
+          onChange={(blocked) => set({ contextMenu: !blocked })}
+        />
+        <Toggle
+          label="다른 탭으로 가면 멈춤"
+          checked={policy.pauseWhenHidden}
+          onChange={(pauseWhenHidden) => set({ pauseWhenHidden })}
+        />
+      </fieldset>
+
+      <fieldset className="choices">
+        <legend>버튼 표시</legend>
+        <Toggle label="자막" checked={policy.captions} onChange={(captions) => set({ captions })} />
+        <Toggle label="전체 화면" checked={policy.fullscreen} onChange={(fullscreen) => set({ fullscreen })} />
+      </fieldset>
+
 
       <dl className="facts">
         <div>

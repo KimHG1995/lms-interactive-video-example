@@ -18,6 +18,8 @@ export interface H5PCore {
   isFullscreen?: boolean;
   /** 접두사 없는 Fullscreen API 를 쓰면 빈 문자열, 지원하지 않으면 undefined */
   fullScreenBrowserPrefix?: string;
+  /** 이 창이 다른 페이지의 iframe 안에 있는지. H5P 는 그렇다고 보면 창 채우기를 하지 않는다 */
+  isFramed?: boolean;
 }
 
 /** 이 시간 안에 전체 화면이 되지 않으면 받아들여지지 않은 것으로 본다. */
@@ -26,6 +28,10 @@ const GRACE_MS = 700;
 /** 부모 창의 H5P 코어에 보완을 건다. 돌려주는 함수를 부르면 원래대로 되돌린다. */
 export function installFullscreenFallback(core: H5PCore, hostDocument: Document = document) {
   const requestFullScreen = core.fullScreen;
+  const wasFramed = core.isFramed;
+  // 이 페이지가 통째로 다른 사이트의 iframe 에 들어가 있어도 플레이어에게는 이 창이 바깥 페이지다.
+  // 그대로 두면 H5P 가 창 채우기를 조용히 건너뛰어, 전체 화면이 막힌 틀 안에서는 버튼이 먹지 않는다.
+  core.isFramed = false;
   let unavailable = false;
   let timer: number | undefined;
 
@@ -51,5 +57,6 @@ export function installFullscreenFallback(core: H5PCore, hostDocument: Document 
   return () => {
     window.clearTimeout(timer);
     core.fullScreen = requestFullScreen;
+    core.isFramed = wasFramed;
   };
 }

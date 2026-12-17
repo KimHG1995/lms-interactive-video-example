@@ -1,4 +1,4 @@
-import type { TimelineRow } from './useTimeline.ts';
+import type { TimelineRow } from './useLessonContent.ts';
 
 interface Props {
   rows: TimelineRow[];
@@ -10,7 +10,7 @@ interface Props {
 
 export function TimelineTable({ rows, canJump, onJump, note }: Props) {
   return (
-    <section className="card">
+    <section className="card timeline">
       <h2>문항 구성</h2>
       <p className="hint">content.json 에서 읽어 온 목록입니다. {note}</p>
       <div className="table-wrap">

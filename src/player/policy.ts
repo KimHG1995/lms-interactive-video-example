@@ -1,5 +1,5 @@
-// 플레이어 제어 정책. 부정 수강(건너뛰기, 지나친 배속)을 막을 때 켜고 끄는 플래그 모음이다.
-// React 컴포넌트의 props 로 넘기거나, 주소의 쿼리(?seek=locked&speed=1.5)로 읽는다.
+// 플레이어 제어 정책. 부정 수강(건너뛰기, 지나친 배속, 문제 건너뛰기)을 막을 때 켜고 끄는 플래그 모음이다.
+// React 컴포넌트의 props 로 넘기거나, 주소의 쿼리(?seek=locked&speed=1.5&answer=1)로 읽는다.
 
 /** 타임라인 탐색 방식. free 자유, watched 본 곳까지만, locked 전부 금지 */
 export type SeekMode = 'free' | 'watched' | 'locked';
@@ -14,6 +14,14 @@ export interface PlayerPolicy {
   fullscreen: boolean;
   /** 다른 탭이나 창으로 가면 영상을 멈출지 */
   pauseWhenHidden: boolean;
+  /** 문제를 풀어야 그 뒤 구간으로 넘어갈 수 있게 할지 */
+  requireAnswer: boolean;
+  /** 채점한 뒤 "다시 시도" 버튼을 보여 줄지 */
+  retry: boolean;
+  /** 채점한 뒤 "해답 보기" 버튼을 보여 줄지 */
+  solutions: boolean;
+  /** 플레이어 위에서 마우스 오른쪽 버튼 메뉴를 허용할지. 영상 화면 위는 H5P 가 늘 막는다. */
+  contextMenu: boolean;
 }
 
 export const DEFAULT_POLICY: PlayerPolicy = {
@@ -22,6 +30,10 @@ export const DEFAULT_POLICY: PlayerPolicy = {
   captions: true,
   fullscreen: true,
   pauseWhenHidden: false,
+  requireAnswer: false,
+  retry: true,
+  solutions: true,
+  contextMenu: true,
 };
 
 export const SEEK_MODES: readonly SeekMode[] = ['free', 'watched', 'locked'];
@@ -42,18 +54,31 @@ export function parsePolicy(search: string, base: PlayerPolicy = DEFAULT_POLICY)
     captions: flag(query.get('captions')) ?? base.captions,
     fullscreen: flag(query.get('fullscreen')) ?? base.fullscreen,
     pauseWhenHidden: flag(query.get('pauseHidden')) ?? base.pauseWhenHidden,
+    requireAnswer: flag(query.get('answer')) ?? base.requireAnswer,
+    retry: flag(query.get('retry')) ?? base.retry,
+    solutions: flag(query.get('solutions')) ?? base.solutions,
+    contextMenu: flag(query.get('menu')) ?? base.contextMenu,
   };
 }
+
+/** 켜고 끄는 플래그와 주소에서 쓰는 이름 */
+const BOOLEAN_FLAGS = [
+  ['captions', 'captions'],
+  ['fullscreen', 'fullscreen'],
+  ['pauseWhenHidden', 'pauseHidden'],
+  ['requireAnswer', 'answer'],
+  ['retry', 'retry'],
+  ['solutions', 'solutions'],
+  ['contextMenu', 'menu'],
+] as const;
 
 /** 정책을 쿼리 문자열로 바꾼다. base 와 같은 값은 뺀다. */
 export function serializePolicy(policy: PlayerPolicy, base: PlayerPolicy = DEFAULT_POLICY): string {
   const query = new URLSearchParams();
   if (policy.seek !== base.seek) query.set('seek', policy.seek);
   if (policy.maxSpeed !== base.maxSpeed) query.set('speed', String(policy.maxSpeed));
-  if (policy.captions !== base.captions) query.set('captions', policy.captions ? '1' : '0');
-  if (policy.fullscreen !== base.fullscreen) query.set('fullscreen', policy.fullscreen ? '1' : '0');
-  if (policy.pauseWhenHidden !== base.pauseWhenHidden) {
-    query.set('pauseHidden', policy.pauseWhenHidden ? '1' : '0');
+  for (const [key, name] of BOOLEAN_FLAGS) {
+    if (policy[key] !== base[key]) query.set(name, policy[key] ? '1' : '0');
   }
   return query.toString();
 }
