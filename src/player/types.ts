@@ -86,15 +86,17 @@ export interface InteractiveVideoInstance {
 
 export type { ChallengeCause, ChallengeFailure, H5PCore, SuspicionKind, WatchSummary };
 
-/** 자동 조작으로 의심되어 기록한 입력. 막지는 않는다. */
+/** 자동 조작으로 의심되어 기록한 입력이나 환경. 이것만으로 막지는 않는다. */
 export interface Suspicion {
   kind: SuspicionKind;
   /** 그때의 재생 위치 (초) */
   at: number;
-  /** 누른 대상 (scripted, pathless) */
+  /** 누른 대상 (scripted, pathless, robotic) */
   target?: string;
-  /** 걸린 시간 또는 시간 차이, ms (fast-answer, regular-answers) */
+  /** 걸린 시간 또는 시간 차이, ms (fast-answer, regular-answers, no-input-answer) */
   value?: number;
+  /** 덧붙이는 정보. software-gpu 는 그래픽 장치 이름 */
+  note?: string;
 }
 
 /** 의심스러운 클릭 때문에 띄운 사람 확인의 경과 */
@@ -105,6 +107,18 @@ export type ChallengeEvent =
   | { kind: 'passed'; cause: ChallengeCause; at: number; took: number; verified: boolean }
   /** 확인하지 못함. 다시 시도할 때까지 잠근 채로 둔다. code 는 위젯이나 서버가 알려 준 오류 코드 */
   | { kind: 'failed'; cause: ChallengeCause; at: number; reason: ChallengeFailure; code?: string };
+
+/** 의심이 쌓여 수강을 잠근 일의 경과 (정책의 lockAfter) */
+export type LockEvent =
+  /** 의심이 정한 횟수에 닿아 잠금. at 은 그때의 재생 위치(초), cause 는 마지막으로 온 의심 */
+  | { kind: 'locked'; at: number; strikes: number; cause: SuspicionKind }
+  /**
+   * 잠금을 품. took 은 잠근 때부터 걸린 시간(ms).
+   * by 가 identity 면 본인 확인을 통과한 것이고, operator 면 운영자가 풀어 준 것(PlayerHandle.unlock)이다.
+   */
+  | { kind: 'released'; at: number; took: number; by: 'identity' | 'operator' }
+  /** 본인 확인을 마치지 못함. 잠근 채로 둔다. code 는 확인 쪽이 알려 준 까닭 */
+  | { kind: 'failed'; at: number; code?: string };
 
 export interface Score {
   raw: number;

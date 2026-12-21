@@ -8,6 +8,8 @@ declare const __H5P_DOWNLOAD_URL__: string;
 declare const __TURNSTILE_SITEKEY__: string;
 declare const __TURNSTILE_KEYS__: KeyState;
 declare const __TURNSTILE_VERIFY_URL__: string;
+declare const __AUDIT_URL__: string;
+declare const __PRESENCE_URL__: string;
 
 /** 화면 아래에 적는 소스 저장소 주소 */
 export const SOURCE_URL = __SOURCE_URL__;
@@ -29,3 +31,15 @@ export const TURNSTILE_KEYS = __TURNSTILE_KEYS__;
  * 비어 있으면 위젯의 통과만 믿는다 (검증할 서버가 없는 정적 배포).
  */
 export const TURNSTILE_VERIFY_URL = __TURNSTILE_VERIFY_URL__;
+
+/**
+ * 의심 입력, 사람 확인, 누적 잠금의 기록을 받아 주는 주소 (VITE_AUDIT_URL). 개발 서버에서는 기본으로 켜져 있고,
+ * 배포본에서는 검증 Worker 의 /audit 이다. 비어 있으면 기록은 화면에만 남는다.
+ */
+export const AUDIT_URL = __AUDIT_URL__;
+
+/**
+ * 패스키 본인 확인을 맡는 주소 (VITE_PRESENCE_URL). 개발 서버에서는 기본으로 켜져 있고,
+ * 배포본에서는 검증 Worker 의 /presence 다. 비어 있으면 잠금을 본인 확인으로 풀 수 없다.
+ */
+export const PRESENCE_URL = __PRESENCE_URL__;

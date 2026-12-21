@@ -5,6 +5,7 @@ import { clock } from './format.ts';
 const CAUSES: Record<ChallengeCause, string> = {
   scripted: '스크립트가 만든 클릭',
   pathless: '경로 없이 누른 클릭',
+  robotic: '기계적인 경로로 누른 클릭',
 };
 
 const FAILURES: Record<ChallengeFailure, string> = {

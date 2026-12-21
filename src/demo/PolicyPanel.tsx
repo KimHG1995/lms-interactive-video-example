@@ -1,5 +1,6 @@
 // 플레이어 제어 정책을 고르는 패널. 고른 값은 InteractiveVideoPlayer 의 policy 로 그대로 들어간다.
 import {
+  LOCK_LIMITS,
   type PlayerPolicy,
   SEEK_MODES,
   SPEED_LIMITS,
@@ -7,9 +8,11 @@ import {
   serializePolicy,
   watchesAutomation,
 } from '../player/policy.ts';
-import type { BlockedAttempt, ChallengeEvent, Progress, Suspicion } from '../player/types.ts';
+import type { BlockedAttempt, ChallengeEvent, LockEvent, Progress, Suspicion } from '../player/types.ts';
 import { summarizeChallenges } from './challengeText.ts';
 import { clock } from './format.ts';
+import { lockBeforeChallengeNote, summarizeLocks } from './lockText.ts';
+import { type PasskeySupport, describePasskeyState } from './passkey.ts';
 import { describeSuspicion } from './suspicionText.ts';
 import type { KeyState } from '../server/siteverify.ts';
 import { KEY_LABELS, describeKeys } from './turnstileTest.ts';
@@ -20,6 +23,7 @@ const SEEK_LABELS: Record<SeekMode, { label: string; hint: string }> = {
   locked: { label: '잠금', hint: '탐색 막대 조작 금지' },
 };
 const SPEED_LABELS: Record<number, string> = { 1: '1배속 고정', 1.5: '1.5배까지', 2: '2배까지' };
+const lockLabel = (limit: number) => (limit === 0 ? '끔' : `${limit}회에 잠금`);
 
 /** 사람 확인을 로컬에서 시험하는 데 쓰는 것 */
 export interface ChallengeTest {
@@ -31,6 +35,18 @@ export interface ChallengeTest {
   verified: boolean;
 }
 
+/** 잠금을 푸는 본인 확인 수단(패스키)의 상태와 조작 */
+export interface PasskeyPanel {
+  support: PasskeySupport;
+  registered: boolean;
+  /** 등록하는 중인지 */
+  busy: boolean;
+  /** 마지막 등록이나 지우기의 결과 */
+  message: string;
+  onRegister: () => void;
+  onForget: () => void;
+}
+
 interface Props {
   policy: PlayerPolicy;
   onChange: (policy: PlayerPolicy) => void;
@@ -39,6 +55,10 @@ interface Props {
   suspicions: Suspicion[];
   challenges: ChallengeEvent[];
   challengeTest: ChallengeTest;
+  locks: LockEvent[];
+  /** 운영자가 잠금을 풀어 주는 것을 흉내 낸다 */
+  onUnlock: () => void;
+  passkey: PasskeyPanel;
 }
 
 function describeBlocked(attempt: BlockedAttempt): string {
@@ -92,11 +112,17 @@ export function PolicyPanel({
   suspicions,
   challenges,
   challengeTest,
+  locks,
+  onUnlock,
+  passkey,
 }: Props) {
   const set = (patch: Partial<PlayerPolicy>) => onChange({ ...policy, ...patch });
   const query = serializePolicy(policy);
   const last = blocked.at(-1);
   const lastSuspicion = suspicions.at(-1);
+  const lastLock = locks.at(-1);
+  const locked = lastLock !== undefined && lastLock.kind !== 'released';
+  const preempted = lockBeforeChallengeNote(policy);
 
   return (
     <section className="card">
@@ -177,27 +203,86 @@ export function PolicyPanel({
         />
         <Toggle
           label="자동 조작 의심 기록"
-          hint="스크립트 클릭, 경로 없는 클릭, 너무 빠른 채점을 기록 (막지는 않음)"
+          hint="스크립트 클릭, 경로 없는 클릭, 기계적인 경로, 입력 없는 재생과 채점을 기록 (막지는 않음)"
           checked={policy.detectAutomation}
           onChange={(detectAutomation) => set({ detectAutomation })}
         />
         <Toggle
           label="의심스러운 클릭에 사람 확인"
-          hint="스크립트 클릭, 경로 없는 클릭이 잡히면 멈추고 Cloudflare Turnstile 로 확인"
+          hint="스크립트 클릭, 경로 없는 클릭, 기계적인 경로가 잡히면 멈추고 Cloudflare Turnstile 로 확인"
           checked={policy.challengeSuspicious}
           onChange={(challengeSuspicious) => set({ challengeSuspicious })}
         />
       </fieldset>
 
-      {policy.challengeSuspicious && (
+      <fieldset className="choices">
+        <legend>의심 누적 잠금</legend>
+        {LOCK_LIMITS.map((limit) => (
+          <label key={limit} className="choice">
+            <input
+              type="radio"
+              name="lock"
+              checked={policy.lockAfter === limit}
+              onChange={() => set({ lockAfter: limit })}
+            />
+            <span>
+              <strong>{lockLabel(limit)}</strong>
+            </span>
+          </label>
+        ))}
+        <p className="hint">
+          의심이 쌓이면 잠그고 본인 확인을 요구합니다. 사람 확인을 통과했어도 셉니다. 화면에서 세는 횟수라 새로
+          고치면 0 이 됩니다. 실제 서비스에서는 서버가 수강생별로 세어야 합니다.
+        </p>
+        {preempted && (
+          <p className="hint caution" role="note">
+            {preempted}
+          </p>
+        )}
+        {policy.lockAfter > 0 && (
+          <div className="passkey">
+            <p className="hint">
+              잠금은 패스키(지문, 얼굴, 기기 암호)로 풉니다. {describePasskeyState(passkey.support, passkey.registered)}
+            </p>
+            {passkey.support === 'ready' &&
+              (passkey.registered ? (
+                <button type="button" className="forget" disabled={passkey.busy} onClick={passkey.onForget}>
+                  패스키 등록 지우기
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="register"
+                  disabled={passkey.busy || locked}
+                  onClick={passkey.onRegister}
+                >
+                  패스키 등록
+                </button>
+              ))}
+            {passkey.message && (
+              <p className="hint" role="status">
+                {passkey.message}
+              </p>
+            )}
+          </div>
+        )}
+      </fieldset>
+
+      {(policy.challengeSuspicious || policy.lockAfter > 0) && (
         <fieldset className="choices">
-          <legend>사람 확인 시험</legend>
+          <legend>의심 입력 시험</legend>
           <button type="button" className="probe" onClick={challengeTest.onScriptedClick}>
             스크립트 클릭 보내기
           </button>
           <p className="hint">
-            재생 단추를 스크립트로 눌러 확인 창을 띄웁니다. {describeKeys(challengeTest.keys, challengeTest.verified)}
+            재생 단추를 스크립트로 눌러 의심 입력을 하나 만듭니다.
+            {policy.challengeSuspicious && ` ${describeKeys(challengeTest.keys, challengeTest.verified)}`}
           </p>
+          {locked && (
+            <button type="button" className="unlock" onClick={onUnlock}>
+              잠금 풀기 (운영자)
+            </button>
+          )}
         </fieldset>
       )}
 
@@ -240,6 +325,10 @@ export function PolicyPanel({
           <dd>
             {!policy.challengeSuspicious && challenges.length === 0 ? '꺼짐' : summarizeChallenges(challenges)}
           </dd>
+        </div>
+        <div>
+          <dt>누적 잠금</dt>
+          <dd>{policy.lockAfter === 0 && locks.length === 0 ? '꺼짐' : summarizeLocks(locks)}</dd>
         </div>
         {policy.challengeSuspicious && (
           <div>

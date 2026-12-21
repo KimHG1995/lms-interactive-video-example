@@ -3,14 +3,18 @@
 // 자체 서비스에 넣을 때 필요한 것은 player/ 폴더뿐이고, demo/ 는 이 화면을 위한 것이다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { createAuditor } from './demo/audit.ts';
 import { EventLog, type LogEntry } from './demo/EventLog.tsx';
 import { LessonNotes } from './demo/LessonNotes.tsx';
 import { buildLessonNotes } from './demo/lessonNotes.ts';
+import { createPasskey } from './demo/passkey.ts';
 import { playerTheme } from './demo/playerTheme.ts';
 import { PolicyPanel } from './demo/PolicyPanel.tsx';
 import { ScoreCard } from './demo/ScoreCard.tsx';
 import {
+  AUDIT_URL,
   H5P_DOWNLOAD_URL,
+  PRESENCE_URL,
   SOURCE_URL,
   TURNSTILE_KEYS,
   TURNSTILE_SITEKEY,
@@ -23,8 +27,9 @@ import { verifyOnServer } from './demo/verifyOnServer.ts';
 import { EMPTY_BOARD, type XapiStatement, addToBoard, describeStatement } from './demo/xapi.ts';
 import type { ChallengeConfig } from './player/challengeOverlay.ts';
 import { InteractiveVideoPlayer, type PlayerHandle } from './player/InteractiveVideoPlayer.tsx';
-import { type PlayerPolicy, parsePolicy, serializePolicy } from './player/policy.ts';
-import type { BlockedAttempt, ChallengeEvent, Progress, Suspicion } from './player/types.ts';
+import type { IdentityConfig } from './player/lockOverlay.ts';
+import { type PlayerPolicy, parsePolicy, serializePolicy, watchesAutomation } from './player/policy.ts';
+import type { BlockedAttempt, ChallengeEvent, LockEvent, Progress, Suspicion } from './player/types.ts';
 import { applyDraw, drawQuiz, newSeed, parseSeed, seededRandom } from './quiz/draw.ts';
 
 // scripts/build-h5p.mjs 가 public/ 아래에 만들어 둔 것
@@ -82,6 +87,12 @@ const CHALLENGE: ChallengeConfig = {
 // 다른 화면 안에 넣어 띄운 것이면 보는 사람이 이 페이지의 주소를 고칠 수 없다.
 const ADDRESSABLE = window.self === window.top;
 
+// 의심 입력, 사람 확인, 누적 잠금이 일어날 때마다 서버로 내보낸다. 화면에만 두면 새로 고칠 때 사라진다.
+const AUDIT = createAuditor(AUDIT_URL);
+
+// 누적 잠금을 푸는 본인 확인 수단. 패스키는 기기가 지문, 얼굴, 기기 암호로 사람을 확인해야만 서명한다.
+const PASSKEY = createPasskey({ url: PRESENCE_URL, rpId: window.location.hostname, embedded: !ADDRESSABLE });
+
 export function App() {
   const [policy, setPolicy] = useState(() => parsePolicy(window.location.search));
   // 출제 번호. 주소에 ?seed=번호 가 있으면 그 구성으로 고정하고, 없으면 열 때마다 새로 뽑는다.
@@ -93,6 +104,7 @@ export function App() {
   const [blocked, setBlocked] = useState<BlockedAttempt[]>([]);
   const [suspicions, setSuspicions] = useState<Suspicion[]>([]);
   const [challenges, setChallenges] = useState<ChallengeEvent[]>([]);
+  const [locks, setLocks] = useState<LockEvent[]>([]);
   const [board, setBoard] = useState(EMPTY_BOARD);
   const [entries, setEntries] = useState<LogEntry[]>([]);
   const player = useRef<PlayerHandle>(null);
@@ -157,10 +169,63 @@ export function App() {
   }, []);
   const handleSuspicion = useCallback((suspicion: Suspicion) => {
     setSuspicions((current) => [...current, suspicion]);
+    AUDIT('suspicion', suspicion);
   }, []);
   const handleChallenge = useCallback((event: ChallengeEvent) => {
     setChallenges((current) => [...current, event]);
+    AUDIT('challenge', event);
   }, []);
+  const handleLock = useCallback((event: LockEvent) => {
+    setLocks((current) => [...current, event]);
+    AUDIT('lock', event);
+  }, []);
+  // 감시를 켠 채 열었는지, 도중에 설정을 바꿨는지도 남긴다. 기록이 없는 것과 감시를 끈 것을 가릴 수 있다.
+  const flags = serializePolicy(policy);
+  const watching = watchesAutomation(policy);
+  const watched = useRef(false);
+  const reported = useRef<string | null>(null);
+  useEffect(() => {
+    // 같은 설정을 두 번 보내지 않는다 (개발 모드의 React 는 효과를 두 번 돌린다).
+    if ((watching || watched.current) && reported.current !== flags) {
+      reported.current = flags;
+      AUDIT('environment', { kind: 'policy', flags, watching });
+    }
+    watched.current = watching;
+  }, [flags, watching]);
+
+  const [passkey, setPasskey] = useState({ registered: PASSKEY.registered, busy: false, message: '' });
+  const identity = useMemo<IdentityConfig | undefined>(
+    () =>
+      PASSKEY.support === 'ready'
+        ? {
+            label: '패스키로 본인 확인',
+            hint: '이 기기에 등록해 둔 패스키로 확인합니다. 지문, 얼굴, 기기 암호가 필요합니다.',
+            confirm: async () => {
+              const verdict = await PASSKEY.confirm();
+              setPasskey((current) => ({ ...current, registered: PASSKEY.registered }));
+              return verdict;
+            },
+          }
+        : undefined,
+    [],
+  );
+  const registerPasskey = async () => {
+    setPasskey((current) => ({ ...current, busy: true, message: '' }));
+    const verdict = await PASSKEY.register();
+    setPasskey({
+      registered: PASSKEY.registered,
+      busy: false,
+      message: verdict.success ? '패스키를 등록했습니다.' : (verdict.message ?? ''),
+    });
+  };
+  const forgetPasskey = () => {
+    PASSKEY.forget();
+    setPasskey({
+      registered: false,
+      busy: false,
+      message: '등록을 지웠습니다. 기기에 만든 패스키는 기기의 암호 관리에서 지울 수 있습니다.',
+    });
+  };
   // 사람의 입력 없이 스크립트가 누르는 클릭을 흉내 낸다. 플레이어의 재생 단추를 element.click() 으로 누른다.
   // 이 단추를 누른 처리와 섞이지 않게 조금 뒤에 보낸다.
   const sendScriptedClick = () => {
@@ -176,6 +241,7 @@ export function App() {
     setBlocked([]);
     setSuspicions([]);
     setChallenges([]);
+    setLocks([]);
     setBoard(EMPTY_BOARD);
     setEntries([]);
   };
@@ -224,6 +290,8 @@ export function App() {
               onSuspicion={handleSuspicion}
               challenge={CHALLENGE}
               onChallenge={handleChallenge}
+              onLock={handleLock}
+              identity={identity}
             />
           )}
         </div>
@@ -258,6 +326,14 @@ export function App() {
                 onScriptedClick: sendScriptedClick,
                 keys: TURNSTILE_KEYS,
                 verified: Boolean(TURNSTILE_VERIFY_URL),
+              }}
+              locks={locks}
+              onUnlock={() => player.current?.unlock()}
+              passkey={{
+                support: PASSKEY.support,
+                ...passkey,
+                onRegister: () => void registerPasskey(),
+                onForget: forgetPasskey,
               }}
             />
             <ScoreCard board={board} />

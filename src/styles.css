@@ -268,6 +268,14 @@ button {
   color: var(--sub-grey);
   font-size: 13px;
 }
+/* 켜 둔 설정이 다른 설정에 가려 동작하지 않을 때 알리는 말 */
+.hint.caution {
+  padding: 8px 10px;
+  border-left: 3px solid var(--warn);
+  border-radius: 4px;
+  background: var(--warn-soft);
+  color: var(--warn);
+}
 .timeline {
   margin: 0 16px 16px;
 }
@@ -324,7 +332,9 @@ button {
   font-size: 12px;
 }
 /* 사람 확인을 시험하는 단추 */
-.probe {
+.probe,
+.unlock,
+.passkey button {
   padding: 9px 12px;
   border: 1px solid var(--green);
   border-radius: 8px;
@@ -333,7 +343,9 @@ button {
   font-size: 14px;
   font-weight: 600;
 }
-.probe:hover {
+.probe:hover,
+.unlock:hover,
+.passkey button:hover:not(:disabled) {
   background: var(--green-soft);
 }
 .facts {
@@ -670,4 +682,19 @@ pre {
   .tools-head {
     grid-template-rows: 52px auto;
   }
+}
+
+.passkey {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.passkey .hint {
+  margin: 0;
+}
+
+.passkey button:disabled {
+  opacity: 0.55;
+  cursor: default;
 }

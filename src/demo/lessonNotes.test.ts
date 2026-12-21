@@ -120,3 +120,22 @@ test('의심 기록과 사람 확인을 둘 다 켜도 같은 안내를 두 번 
   assert.deepEqual(both.badges, ['자동 조작 감시', '의심 시 사람 확인']);
   assert.equal(both.warnings.filter((line) => line === '자동 조작 프로그램으로 의심되는 입력은 기록').length, 1);
 });
+
+test('의심 누적 잠금을 켜면 몇 번에 잠기는지와 본인 확인을 알린다', () => {
+  const locked = notes({ lockAfter: 3 });
+
+  assert.deepEqual(locked.badges, ['자동 조작 감시', '의심 3회 시 잠금']);
+  assert.deepEqual(locked.warnings, [
+    'PIP(화면 속 화면) 모드 사용 불가',
+    '자동 조작 프로그램으로 의심되는 입력은 기록',
+    '의심되는 입력이 3회 쌓이면 수강을 잠그고 본인 확인을 요구',
+  ]);
+});
+
+test('입력을 지켜볼 때는 대리 수강 금지를 필독사항으로 알린다', () => {
+  const rule = '본인이 직접 수강해야 하며, AI 에이전트나 매크로 같은 자동 조작 프로그램을 이용한 수강은 금지';
+
+  assert.ok(!notes().must.includes(rule));
+  assert.equal(notes({ detectAutomation: true }).must.at(0), rule);
+  assert.equal(notes({ lockAfter: 1 }).must.at(0), rule);
+});

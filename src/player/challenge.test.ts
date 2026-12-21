@@ -6,7 +6,12 @@ import { challengeCause, createChallengeGate } from './challenge.ts';
 test('스크립트 클릭과 경로 없는 클릭만 사람 확인을 띄운다', () => {
   assert.equal(challengeCause('scripted'), 'scripted');
   assert.equal(challengeCause('pathless'), 'pathless');
+  assert.equal(challengeCause('robotic'), 'robotic');
   assert.equal(challengeCause('webdriver'), null);
+  assert.equal(challengeCause('headless'), null);
+  assert.equal(challengeCause('software-gpu'), null);
+  assert.equal(challengeCause('no-input-play'), null);
+  assert.equal(challengeCause('no-input-answer'), null);
   assert.equal(challengeCause('fast-answer'), null);
   assert.equal(challengeCause('regular-answers'), null);
 });

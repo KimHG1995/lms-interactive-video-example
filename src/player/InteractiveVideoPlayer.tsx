@@ -6,7 +6,9 @@ import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'reac
 
 import { type Challenge, type ChallengeConfig, attachChallenge } from './challengeOverlay.ts';
 import { serveContent } from './contentOverride.ts';
+import { attachFreeze } from './freeze.ts';
 import { type H5PCore, installFullscreenFallback } from './fullscreenFallback.ts';
+import { type IdentityConfig, type Lock, attachLock } from './lockOverlay.ts';
 import { DEFAULT_POLICY, type PlayerPolicy, watchesAutomation } from './policy.ts';
 import { type PolicyController, attachPolicyController } from './policyController.ts';
 import { QUESTION_DIALOG_CSS, keepQuestionOpen } from './questionDialog.ts';
@@ -15,6 +17,7 @@ import type {
   BlockedAttempt,
   ChallengeEvent,
   InteractiveVideoInstance,
+  LockEvent,
   Progress,
   Suspicion,
   XapiStatement,
@@ -23,6 +26,8 @@ import type {
 export interface PlayerHandle {
   /** 정책이 허용하면 그 시각으로 옮겨 재생하고 true 를 돌려준다. */
   jumpTo(seconds: number): boolean;
+  /** 의심 누적 잠금을 운영자가 풀어 준다 (예: 서버가 잠금 해제를 알려 왔을 때). 잠겨 있었으면 true */
+  unlock(): boolean;
 }
 
 export interface InteractiveVideoPlayerProps {
@@ -42,7 +47,7 @@ export interface InteractiveVideoPlayerProps {
   onProgress?: (progress: Progress) => void;
   /** 정책 때문에 막거나 되돌린 조작 */
   onBlocked?: (attempt: BlockedAttempt) => void;
-  /** 자동 조작으로 의심되는 입력. policy 의 detectAutomation 이나 challengeSuspicious 가 켜져 있을 때만 불린다. */
+  /** 자동 조작으로 의심되는 입력. policy 의 detectAutomation, challengeSuspicious, lockAfter 가운데 하나라도 켜져 있을 때만 불린다. */
   onSuspicion?: (suspicion: Suspicion) => void;
   /**
    * 사람 확인(Cloudflare Turnstile) 설정. policy.challengeSuspicious 가 켜져 있을 때 쓴다.
@@ -51,6 +56,13 @@ export interface InteractiveVideoPlayerProps {
   challenge?: ChallengeConfig;
   /** 사람 확인을 띄움, 통과, 실패 */
   onChallenge?: (event: ChallengeEvent) => void;
+  /**
+   * 의심 누적 잠금을 푸는 본인 확인 수단. policy.lockAfter 가 0 보다 클 때 쓴다.
+   * 없으면 잠근 뒤 운영자가 풀어 줄 때까지 둔다. 값이 같으면 같은 객체를 유지한다.
+   */
+  identity?: IdentityConfig;
+  /** 의심이 쌓여 잠금, 해제, 본인 확인 실패 */
+  onLock?: (event: LockEvent) => void;
   /** H5P 가 플레이어 아래에 붙이는 막대(이용 권한 버튼)를 보일지. 기본값은 보임 */
   frame?: boolean;
   /** iframe 안에 추가로 넣을 CSS. 바깥 화면에 맞춰 색과 글꼴을 바꿀 때 쓴다. */
@@ -108,6 +120,8 @@ export function InteractiveVideoPlayer({
   onSuspicion,
   challenge,
   onChallenge,
+  identity,
+  onLock,
   frame = true,
   frameCss = '',
   ref,
@@ -118,12 +132,13 @@ export function InteractiveVideoPlayer({
   const controllerRef = useRef<PolicyController | null>(null);
   const watchRef = useRef<SuspicionWatch | null>(null);
   const challengeRef = useRef<Challenge | null>(null);
+  const lockRef = useRef<Lock | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
 
   // 콜백과 정책이 바뀌었다고 플레이어를 다시 만들지 않도록 최신 값을 ref 로 읽는다.
-  const latest = useRef({ policy, onXapi, onProgress, onBlocked, onSuspicion, onChallenge });
+  const latest = useRef({ policy, onXapi, onProgress, onBlocked, onSuspicion, onChallenge, onLock });
   useEffect(() => {
-    latest.current = { policy, onXapi, onProgress, onBlocked, onSuspicion, onChallenge };
+    latest.current = { policy, onXapi, onProgress, onBlocked, onSuspicion, onChallenge, onLock };
   });
 
   useEffect(() => {
@@ -210,22 +225,41 @@ export function InteractiveVideoPlayer({
         instance,
         onSuspicion: (suspicion) => {
           latest.current.onSuspicion?.(suspicion);
-          challenger.suspect(suspicion);
+          // 의심이 쌓여 잠겼으면 본인 확인을 받는다. 그때는 사람 확인을 띄우지 않는다.
+          if (!locker.suspect(suspicion)) challenger.suspect(suspicion);
         },
       });
       cleanups.push(() => watch.destroy());
-      // 감시 뒤에 붙인다. 감시가 의심스러운 클릭을 먼저 보고 기록한 다음에 잠금이 그 클릭을 삼킨다.
+      // 감시 뒤에 붙인다. 감시가 의심스러운 클릭을 먼저 보고 기록한 다음에 얼린 플레이어가 그 클릭을 삼킨다.
+      const freeze = attachFreeze(iframe, instance);
+      cleanups.push(() => freeze.destroy());
+      // 잠금이 풀리면 포인터가 어디 있는지 모르고, 이어지는 재생은 컴포넌트가 사용자를 대신해 시작한 것이다.
+      const released = () => {
+        watch.forgetPointer();
+        watch.acknowledge();
+      };
       const challenger = attachChallenge({
         iframe,
         instance,
+        freeze,
         onEvent: (event) => latest.current.onChallenge?.(event),
-        onRelease: () => watch.forgetPointer(),
+        onRelease: released,
       });
       cleanups.push(() => challenger.destroy());
+      const locker = attachLock({
+        iframe,
+        instance,
+        freeze,
+        onEvent: (event) => latest.current.onLock?.(event),
+        onRelease: released,
+        takeOver: () => challenger.dismiss(),
+      });
+      cleanups.push(() => locker.destroy());
       instanceRef.current = instance;
       controllerRef.current = controller;
       watchRef.current = watch;
       challengeRef.current = challenger;
+      lockRef.current = locker;
       setStatus('ready');
     };
 
@@ -242,6 +276,7 @@ export function InteractiveVideoPlayer({
       controllerRef.current = null;
       watchRef.current = null;
       challengeRef.current = null;
+      lockRef.current = null;
       host.remove();
     };
   }, [h5pPath, playerPath, content, frame]);
@@ -249,9 +284,11 @@ export function InteractiveVideoPlayer({
   useEffect(() => {
     if (status !== 'ready') return;
     controllerRef.current?.update(policy);
-    watchRef.current?.update(watchesAutomation(policy));
     challengeRef.current?.update(policy.challengeSuspicious && challenge ? challenge : null);
-  }, [policy, challenge, status]);
+    lockRef.current?.update(policy.lockAfter, identity ?? null);
+    // 감시는 맨 나중에 켠다. 켜는 순간 브라우저 환경(자동화 표시 등)을 알리는데, 그것도 누적 잠금이 세어야 한다.
+    watchRef.current?.update(watchesAutomation(policy));
+  }, [policy, challenge, identity, status]);
 
   useEffect(() => {
     const frameDocument = containerRef.current?.querySelector('iframe')?.contentDocument;
@@ -270,12 +307,18 @@ export function InteractiveVideoPlayer({
       jumpTo(seconds) {
         const instance = instanceRef.current;
         const target = Math.max(0, seconds);
-        // 사람 확인으로 잠가 둔 동안에는 옮기지 않는다.
-        if (!instance || challengeRef.current?.locked || instance.isSkippingProhibited(target)) return false;
+        // 사람 확인이나 의심 누적으로 잠가 둔 동안에는 옮기지 않는다.
+        const held = challengeRef.current?.locked || lockRef.current?.locked;
+        if (!instance || held || instance.isSkippingProhibited(target)) return false;
         if (instance.dnb?.dialog?.isOpen()) instance.dnb.dialog.close(); // 열려 있던 문항은 닫고 간다
         instance.seek(target);
+        // 화면 쪽이 부른 것이므로 이어지는 재생을 입력 없는 재생으로 짚지 않게 한다.
+        watchRef.current?.acknowledge();
         instance.play();
         return true;
+      },
+      unlock() {
+        return lockRef.current?.release() ?? false;
       },
     }),
     [],

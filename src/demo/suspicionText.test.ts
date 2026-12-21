@@ -27,3 +27,20 @@ test('누른 대상을 모르면 괄호를 붙이지 않는다', () => {
   assert.equal(describeSuspicion({ kind: 'scripted', at: 3 }), '0:03 에 스크립트가 만든 클릭');
   assert.equal(describeSuspicion({ kind: 'pathless', at: 3, target: '' }), '0:03 에 마우스가 오는 경로 없이 누른 클릭');
 });
+
+test('새로 보는 의심도 종류에 맞는 말로 적는다', () => {
+  assert.equal(describeSuspicion({ kind: 'headless', at: 0 }), '브라우저가 화면 없이 도는 중이라고 밝힘');
+  assert.equal(
+    describeSuspicion({ kind: 'software-gpu', at: 0, note: 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))' }),
+    '그래픽을 소프트웨어로 그리는 브라우저 (화면 없는 서버, 가상 PC 에서 흔함)',
+  );
+  assert.equal(
+    describeSuspicion({ kind: 'robotic', at: 9, target: '재생' }),
+    '0:09 에 똑같은 걸음의 곧은 경로로 와서 누른 클릭 (재생)',
+  );
+  assert.equal(describeSuspicion({ kind: 'no-input-play', at: 31 }), '0:31 에 사용자 입력 없이 재생이 시작됨');
+  assert.equal(
+    describeSuspicion({ kind: 'no-input-answer', at: 75, value: 6200 }),
+    '1:15 의 문제가 사용자 입력 없이 채점됨',
+  );
+});

@@ -28,12 +28,13 @@ test('기본 정책은 아무것도 막지 않는다', () => {
     contextMenu: true,
     detectAutomation: false,
     challengeSuspicious: false,
+    lockAfter: 0,
   });
 });
 
 test('주소의 플래그를 정책으로 읽는다', () => {
   const policy = parsePolicy(
-    '?seek=locked&speed=1.5&captions=0&fullscreen=0&pauseHidden=1&answer=1&retry=0&solutions=0&menu=0&auto=1&captcha=1',
+    '?seek=locked&speed=1.5&captions=0&fullscreen=0&pauseHidden=1&answer=1&retry=0&solutions=0&menu=0&auto=1&captcha=1&lock=3',
   );
 
   assert.deepEqual(policy, {
@@ -48,6 +49,7 @@ test('주소의 플래그를 정책으로 읽는다', () => {
     contextMenu: false,
     detectAutomation: true,
     challengeSuspicious: true,
+    lockAfter: 3,
   });
 });
 
@@ -85,6 +87,7 @@ test('주소로 바꿨다가 다시 읽으면 같은 정책이다', () => {
     contextMenu: false,
     detectAutomation: true,
     challengeSuspicious: true,
+    lockAfter: 5,
   };
 
   assert.deepEqual(parsePolicy(`?${serializePolicy(strict)}`), strict);
@@ -111,4 +114,19 @@ test('의심 기록이나 사람 확인 가운데 하나라도 켜면 입력을 
   assert.equal(watchesAutomation(DEFAULT_POLICY), false);
   assert.equal(watchesAutomation({ ...DEFAULT_POLICY, detectAutomation: true }), true);
   assert.equal(watchesAutomation({ ...DEFAULT_POLICY, challengeSuspicious: true }), true);
+});
+
+test('의심 누적 잠금은 주소에서 lock 으로 쓰고, 정해 둔 횟수만 받는다', () => {
+  assert.equal(parsePolicy('?lock=3').lockAfter, 3);
+  assert.equal(parsePolicy('?lock=1').lockAfter, 1);
+  assert.equal(parsePolicy('?lock=0', { ...DEFAULT_POLICY, lockAfter: 3 }).lockAfter, 0);
+  assert.equal(parsePolicy('?lock=2').lockAfter, 0); // 모르는 값은 기본값
+  assert.equal(parsePolicy('?lock=yes').lockAfter, 0);
+  assert.equal(serializePolicy({ ...DEFAULT_POLICY, lockAfter: 3 }), 'lock=3');
+  assert.equal(serializePolicy(DEFAULT_POLICY), '');
+  assert.deepEqual(parsePolicy(`?${serializePolicy({ ...DEFAULT_POLICY, lockAfter: 5 })}`), { ...DEFAULT_POLICY, lockAfter: 5 });
+});
+
+test('의심 누적 잠금만 켜도 입력을 지켜본다', () => {
+  assert.equal(watchesAutomation({ ...DEFAULT_POLICY, lockAfter: 3 }), true);
 });

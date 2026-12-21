@@ -1,13 +1,13 @@
 // 의심스러운 클릭이 잡혔을 때 띄우는 사람 확인(캡차)의 단계를 따진다 (정책의 challengeSuspicious).
 // 화면과 위젯은 challengeOverlay.ts 가 맡고, 여기서는 지금 어느 단계이고 어떤 신호를 받아도 되는지만 본다.
 // 위젯의 콜백은 늦게 오거나 두 번 올 수 있어서, 단계에 맞지 않는 신호는 무시한다.
-import type { SuspicionKind } from './suspicion.ts';
+import type { ClickSuspicion, SuspicionKind } from './suspicion.ts';
 
 /** 위젯을 띄울 때 넘기는 용도 이름. 서버는 검증 결과의 action 이 이 값인지 본다. */
 export const CHALLENGE_ACTION = 'suspicious-click';
 
-/** 사람 확인을 띄우는 의심. 이벤트만 찍히고 사람의 마우스 움직임이 없는 클릭이다. */
-export type ChallengeCause = Extract<SuspicionKind, 'scripted' | 'pathless'>;
+/** 사람 확인을 띄우는 의심. 이벤트만 찍히고 사람 손의 마우스 움직임이 없는 클릭이다. */
+export type ChallengeCause = ClickSuspicion;
 
 /**
  * idle       띄우지 않음
@@ -28,7 +28,7 @@ export type ChallengeFailure = 'unavailable' | 'unsupported' | 'widget' | 'rejec
 
 /** 이 의심이 사람 확인을 띄울 것이면 그 까닭을, 아니면 null 을 돌려준다. */
 export function challengeCause(kind: SuspicionKind): ChallengeCause | null {
-  return kind === 'scripted' || kind === 'pathless' ? kind : null;
+  return kind === 'scripted' || kind === 'pathless' || kind === 'robotic' ? kind : null;
 }
 
 export function createChallengeGate() {

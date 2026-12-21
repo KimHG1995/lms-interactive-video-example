@@ -53,8 +53,13 @@ export function buildLessonNotes(policy: PlayerPolicy, facts: LessonFacts): Less
   if (!policy.contextMenu) badges.push('우클릭 금지');
   if (watchesAutomation(policy)) badges.push('자동 조작 감시');
   if (policy.challengeSuspicious) badges.push('의심 시 사람 확인');
+  if (policy.lockAfter > 0) badges.push(`의심 ${policy.lockAfter}회 시 잠금`);
 
   const must = [
+    // 금지를 분명히 적어 둔다. 불이익의 근거가 되고, 금지된 일은 맡지 않는 에이전트도 있다.
+    ...(watchesAutomation(policy)
+      ? ['본인이 직접 수강해야 하며, AI 에이전트나 매크로 같은 자동 조작 프로그램을 이용한 수강은 금지']
+      : []),
     SEEK_RULES[policy.seek],
     policy.maxSpeed === 1 ? '재생 속도는 1배속 고정' : `재생 속도는 최대 ${policy.maxSpeed}배까지 선택 가능`,
     policy.requireAnswer
@@ -77,6 +82,9 @@ export function buildLessonNotes(policy: PlayerPolicy, facts: LessonFacts): Less
   if (watchesAutomation(policy)) warnings.push('자동 조작 프로그램으로 의심되는 입력은 기록');
   if (policy.challengeSuspicious) {
     warnings.push('자동 조작으로 의심되는 클릭이 있으면 영상을 멈추고 사람인지 확인');
+  }
+  if (policy.lockAfter > 0) {
+    warnings.push(`의심되는 입력이 ${policy.lockAfter}회 쌓이면 수강을 잠그고 본인 확인을 요구`);
   }
 
   return { composition: composition(facts), badges, must, warnings };

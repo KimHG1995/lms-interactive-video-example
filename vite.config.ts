@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import react from '@vitejs/plugin-react';
@@ -5,6 +6,8 @@ import { type Plugin, defineConfig, loadEnv } from 'vite';
 
 import { resolvePack } from './scripts/pack.mjs';
 import { CHALLENGE_ACTION } from './src/player/challenge.ts';
+import { handleAuditRequest } from './src/server/auditEndpoint.ts';
+import { handlePresenceRequest } from './src/server/presenceEndpoint.ts';
 import {
   type KeySetup,
   clientKeys,
@@ -73,6 +76,76 @@ function turnstileDevVerify(keys: KeySetup, hostnames: readonly string[]): Plugi
   };
 }
 
+/** 개발 서버에서 감사 기록을 받는 주소와 패스키 본인 확인을 맡는 주소 */
+const AUDIT_PATH = '/api/audit';
+const PRESENCE_PATH = '/api/presence';
+
+/**
+ * 개발 서버에 감사 기록과 패스키 본인 확인 주소를 단다. 배포본에서 Cloudflare Worker 가 하는 일을
+ * 같은 코드(src/server)로 로컬에서 돌린다. 요청을 표준 Request 로 바꿔 넘기고, 답을 그대로 돌려 적는다.
+ * 받은 기록은 개발 서버의 출력에 [audit] 으로 찍는다.
+ * 패스키 서명에 쓰는 비밀 값은 띄울 때마다 새로 만든다. 그래서 개발 서버를 다시 띄우면 전에 등록한
+ * 기록은 받지 않는다 (화면이 다시 등록하라고 알린다). PRESENCE_SECRET 을 주면 그 값으로 고정한다.
+ */
+function auditAndPresenceDev(presenceSecret: string): Plugin {
+  type Handler = (request: Request, origin: string) => Promise<Response>;
+  const sink = (record: object) => console.log('[audit]', JSON.stringify(record));
+  const serve = (handle: Handler) => (request: IncomingMessage, response: ServerResponse) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    request.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size <= 65536) chunks.push(chunk);
+    });
+    request.on('end', () => {
+      // 이 개발 서버가 띄운 화면만 받는다. 화면의 출처는 요청이 온 주소와 같다.
+      const origin = `http://${request.headers.host ?? 'localhost'}`;
+      const headers = new Headers();
+      for (const [name, value] of Object.entries(request.headers)) {
+        if (typeof value === 'string') headers.set(name, value);
+      }
+      const path = (request as IncomingMessage & { originalUrl?: string }).originalUrl ?? request.url ?? '/';
+      const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
+      const standard = new Request(new URL(path, origin), {
+        method: request.method,
+        headers,
+        body: hasBody ? Buffer.concat(chunks) : undefined,
+      });
+      handle(standard, origin).then(
+        async (answer) => {
+          response.statusCode = answer.status;
+          answer.headers.forEach((value, name) => response.setHeader(name, value));
+          response.end(Buffer.from(await answer.arrayBuffer()));
+        },
+        () => {
+          response.statusCode = 500;
+          response.end();
+        },
+      );
+    });
+  };
+  return {
+    name: 'audit-and-presence-dev',
+    configureServer(server) {
+      server.middlewares.use(
+        AUDIT_PATH,
+        serve((request, origin) => handleAuditRequest(request, { origins: [origin], sink })),
+      );
+      server.middlewares.use(
+        PRESENCE_PATH,
+        serve((request, origin) =>
+          handlePresenceRequest(request, {
+            secret: presenceSecret,
+            origins: [origin],
+            rpIds: [new URL(origin).hostname],
+            sink,
+          }),
+        ),
+      );
+    },
+  };
+}
+
 // base 를 상대 경로로 둬서 GitHub Pages 의 하위 경로(/저장소이름/)에서도, 로컬 루트에서도 같은 빌드가 돈다.
 export default defineConfig(({ command, mode }) => {
   // 환경 변수와 .env 파일을 함께 읽는다. 실제 Turnstile 키는 .env.development.local 에 두면
@@ -84,10 +157,18 @@ export default defineConfig(({ command, mode }) => {
   // 화면 코드에는 키 상태와 사이트 키만 넣는다. 비밀 키는 위의 검증 주소에서만 쓴다.
   const shown = clientKeys(env.VITE_TURNSTILE_SITEKEY, env.TURNSTILE_SECRET, ownsVerification);
   const hostnames = splitList(env.TURNSTILE_HOSTNAMES ?? 'localhost,127.0.0.1');
+  // 배포본에서 감사 기록과 패스키 본인 확인은 토큰을 검증하는 그 Worker 가 함께 맡는다.
+  const worker = env.VITE_TURNSTILE_VERIFY_URL?.replace(/\/+$/, '');
+  const serverUrl = (override: string | undefined, devPath: string, workerPath: string) =>
+    override ?? (command === 'serve' ? `.${devPath}` : worker ? `${worker}${workerPath}` : '');
 
   return {
     base: './',
-    plugins: [react(), turnstileDevVerify(keys, hostnames)],
+    plugins: [
+      react(),
+      turnstileDevVerify(keys, hostnames),
+      auditAndPresenceDev(env.PRESENCE_SECRET || randomBytes(32).toString('base64url')),
+    ],
     publicDir: pack.publicDir,
     // 값이 없으면 기본값으로 돈다. 빈 문자열이면 화면에서 해당 링크를 뺀다 (src/demo/site.ts).
     define: {
@@ -107,6 +188,10 @@ export default defineConfig(({ command, mode }) => {
       __TURNSTILE_VERIFY_URL__: JSON.stringify(
         env.VITE_TURNSTILE_VERIFY_URL ?? (command === 'serve' ? `.${VERIFY_PATH}` : ''),
       ),
+      // 감사 기록을 받는 주소와 패스키 본인 확인 주소. 개발 서버에는 위의 주소가 있고, 빌드에서는 검증 Worker 의
+      // /audit, /presence 다. 검증 Worker 의 주소가 없는 빌드에서는 비어 있고, 화면은 그 기능을 쓰지 않는다.
+      __AUDIT_URL__: JSON.stringify(serverUrl(env.VITE_AUDIT_URL, AUDIT_PATH, '/audit')),
+      __PRESENCE_URL__: JSON.stringify(serverUrl(env.VITE_PRESENCE_URL, PRESENCE_PATH, '/presence')),
     },
     build: { outDir: pack.siteDir, emptyOutDir: true },
     server: { host: '127.0.0.1', port: 4580 },

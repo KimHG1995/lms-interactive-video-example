@@ -15,3 +15,5 @@ private/
 .env
 .env.*
 !.env.example
+# wrangler 가 로컬에 두는 임시 파일과 상태
+.wrangler/

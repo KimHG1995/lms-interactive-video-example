@@ -1,12 +1,7 @@
 // 의심스러운 클릭이 잡히면 플레이어를 잠그고 사람인지 확인한다 (정책의 challengeSuspicious).
 // 확인은 Cloudflare Turnstile 위젯이 하고, 낸 토큰은 넘겨받은 verify 로 서버에서 검증한다.
-// 단계는 challenge.ts 가 따지고, 여기서는 화면(플레이어를 덮는 창)과 잠금을 맡는다.
-//
-// 잠그는 동안 하는 일
-//   1. 영상을 멈추고, 누가 다시 재생시키면 또 멈춘다.
-//   2. 플레이어를 덮는 창을 띄우고 iframe 을 inert 로 만들어 사람의 입력이 닿지 않게 한다.
-//   3. iframe 안에 직접 보내는 클릭과 키 입력(스크립트가 만든 것)은 캡처 단계에서 삼킨다.
-//      확인을 띄운 바로 그 클릭도 여기서 삼켜지므로, 의심스러운 클릭은 효과를 내지 못한다.
+// 단계는 challenge.ts 가 따지고, 여기서는 화면(플레이어를 덮는 창)을 맡는다.
+// 확인하는 동안에는 영상을 멈추고 플레이어를 얼린다 (freeze.ts).
 import {
   CHALLENGE_ACTION,
   type ChallengeCause,
@@ -14,6 +9,7 @@ import {
   challengeCause,
   createChallengeGate,
 } from './challenge.ts';
+import type { Freeze } from './freeze.ts';
 import { type TurnstileApi, loadTurnstile } from './turnstile.ts';
 import type { ChallengeEvent, InteractiveVideoInstance, Suspicion } from './types.ts';
 
@@ -41,12 +37,19 @@ export interface Challenge {
   suspect(suspicion: Suspicion): void;
   /** 설정을 바꾼다. null 이면 끈 것이고, 띄워 둔 확인을 거두고 잠금을 푼다. */
   update(config: ChallengeConfig | null): void;
+  /**
+   * 띄워 둔 확인을 거둔다 (의심 누적 잠금이 자리를 넘겨받을 때).
+   * 확인을 띄울 때 재생 중이어서 멈춰 둔 것이었으면 true 를 돌려준다.
+   */
+  dismiss(): boolean;
   destroy(): void;
 }
 
 export interface ChallengeOptions {
   iframe: HTMLIFrameElement;
   instance: InteractiveVideoInstance;
+  /** 플레이어를 얼리는 장치. 의심 누적 잠금과 함께 쓴다. */
+  freeze: Freeze;
   onEvent: (event: ChallengeEvent) => void;
   /** 잠금이 풀린 뒤. 그동안 포인터가 어디로 갔는지 모르므로 위치 기억을 지울 때 쓴다. */
   onRelease?: () => void;
@@ -99,31 +102,17 @@ const CHALLENGE_CSS = `
 .lms-challenge-retry[hidden] { display: none; }
 `;
 
-/** 잠근 동안 iframe 안에서 삼킬 입력 */
-const SWALLOWED = [
-  'click',
-  'dblclick',
-  'auxclick',
-  'mousedown',
-  'mouseup',
-  'pointerdown',
-  'pointerup',
-  'touchstart',
-  'touchend',
-  'keydown',
-  'keyup',
-  'keypress',
-] as const;
-
 /** 보통 크기 위젯(300px)이 들어가지 않는 좁은 플레이어에서는 작은 위젯을 쓴다. */
 const COMPACT_BELOW = 340;
 
 let overlays = 0;
 
-export function attachChallenge({ iframe, instance, onEvent, onRelease }: ChallengeOptions): Challenge {
+export function attachChallenge({ iframe, instance, freeze, onEvent, onRelease }: ChallengeOptions): Challenge {
   const frameDocument = iframe.contentDocument;
   const wrapper = iframe.parentElement;
-  if (!frameDocument || !wrapper) return { locked: false, suspect() {}, update() {}, destroy() {} };
+  if (!frameDocument || !wrapper) {
+    return { locked: false, suspect() {}, update() {}, dismiss: () => false, destroy() {} };
+  }
   const hostDocument = iframe.ownerDocument;
   const video = frameDocument.querySelector('video');
   const gate = createChallengeGate();
@@ -137,6 +126,8 @@ export function attachChallenge({ iframe, instance, onEvent, onRelease }: Challe
   let round = 0;
   let api: TurnstileApi | null = null;
   let widgetId: string | null = null;
+  /** 플레이어를 얼려 둔 것을 놓는 함수 */
+  let letGo: (() => void) | null = null;
 
   const cleanups: (() => void)[] = [];
 
@@ -195,37 +186,18 @@ export function attachChallenge({ iframe, instance, onEvent, onRelease }: Challe
   // ── 잠금
   function lock() {
     overlay.hidden = false;
-    iframe.inert = true;
+    letGo ??= freeze.hold();
     card.focus({ preventScroll: true });
   }
   function unlock() {
     round += 1;
     clearWidget();
     overlay.hidden = true;
-    iframe.inert = false;
+    letGo?.();
+    letGo = null;
     retryButton.hidden = true;
     setStatus('');
     onRelease?.();
-  }
-
-  // 의심 감시(suspicionWatch)보다 뒤에 붙어야 한다. 같은 문서에 건 리스너는 건 순서대로 불리므로,
-  // 감시가 먼저 보고 기록한 다음에 여기서 삼킨다.
-  const swallow = (event: Event) => {
-    if (!gate.locked) return;
-    event.stopImmediatePropagation();
-    event.preventDefault();
-  };
-  for (const type of SWALLOWED) {
-    frameDocument.addEventListener(type, swallow, { capture: true, passive: false });
-    cleanups.push(() => frameDocument.removeEventListener(type, swallow, { capture: true }));
-  }
-  if (video) {
-    // 재생이 실제로 시작된 뒤에 멈춰야 play() 가 거부되지 않는다.
-    const hold = () => {
-      if (gate.locked) instance.pause();
-    };
-    video.addEventListener('playing', hold);
-    cleanups.push(() => video.removeEventListener('playing', hold));
   }
 
   // ── 확인
@@ -335,12 +307,18 @@ export function attachChallenge({ iframe, instance, onEvent, onRelease }: Challe
       // 켜 두면 첫 확인이 바로 뜨도록 미리 불러 둔다. 여기서 실패해도 띄울 때 다시 시도한다.
       loadTurnstile().catch(() => {});
     },
+    dismiss() {
+      if (!gate.release()) return false;
+      unlock();
+      return resume;
+    },
     destroy() {
       detached = true;
       gate.release();
       round += 1;
       clearWidget();
-      iframe.inert = false;
+      letGo?.();
+      letGo = null;
       for (const cleanup of cleanups.reverse()) cleanup();
     },
   };

@@ -1,7 +1,9 @@
 // 플레이어 안의 입력을 지켜보다가 자동 조작으로 의심되는 것을 알린다 (정책의 detectAutomation).
-// 판단은 suspicion.ts 가 하고, 여기서는 iframe 안의 이벤트와 문항 상태를 거기에 전한다.
+// 판단은 suspicion.ts 가 하고, 여기서는 iframe 안팎의 이벤트와 문항 상태를 거기에 전한다.
+// 포인터 위치와 사용자 입력은 바깥 화면에서도 따라간다. 플레이어 밖을 누르다 들어오는 좌표 클릭을 놓치지 않고,
+// 바깥 화면의 단추로 시작한 재생을 입력 없는 재생으로 잘못 짚지 않으려는 것이다.
 import { GRADED_VERBS } from './answerGate.ts';
-import { createSuspicionTracker } from './suspicion.ts';
+import { createSuspicionTracker, environmentFindings } from './suspicion.ts';
 import type { InteractiveVideoInstance, Suspicion } from './types.ts';
 
 let internalClicks = 0;
@@ -24,7 +26,25 @@ export interface SuspicionWatch {
   update(enabled: boolean): void;
   /** 포인터가 어디 있는지 모르게 됨 (예: 플레이어를 덮는 창이 떴다 사라짐). 다음 클릭을 건너뛴 것으로 잘못 짚지 않게 한다. */
   forgetPointer(): void;
+  /**
+   * 컴포넌트가 사용자를 대신해 곧 재생을 시작함 (사람 확인이나 본인 확인을 마친 뒤, jumpTo).
+   * 그 재생을 입력 없는 재생으로 짚지 않게 한다.
+   */
+  acknowledge(): void;
   destroy(): void;
+}
+
+/** 그래픽 장치 이름. 화면 없는 서버의 브라우저는 소프트웨어로 그린다고 알려 준다. */
+function readRenderer(document: Document): string | null {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl');
+    if (!gl) return null;
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const name: unknown = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+    return typeof name === 'string' ? name : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface SuspicionWatchOptions {
@@ -46,14 +66,14 @@ function describeTarget(target: EventTarget | null): string {
 export function attachSuspicionWatch({ iframe, instance, onSuspicion }: SuspicionWatchOptions): SuspicionWatch {
   const frameDocument = iframe.contentDocument;
   const frameWindow = iframe.contentWindow;
-  if (!frameDocument || !frameWindow) return { update() {}, forgetPointer() {}, destroy() {} };
+  if (!frameDocument || !frameWindow) return { update() {}, forgetPointer() {}, acknowledge() {}, destroy() {} };
   const hostDocument = iframe.ownerDocument;
   const video = frameDocument.querySelector('video');
   const tracker = createSuspicionTracker();
   const now = () => frameWindow.performance.now();
   let enabled = false;
   let detached = false;
-  let webdriverReported = false;
+  let environmentReported = false;
 
   const report = (suspicion: Omit<Suspicion, 'at'>) => {
     if (enabled && !detached) onSuspicion({ ...suspicion, at: video?.currentTime ?? 0 });
@@ -68,16 +88,27 @@ export function attachSuspicionWatch({ iframe, instance, onSuspicion }: Suspicio
   // ── 포인터와 클릭
   // Safari 는 클릭 이벤트에 pointerType 이 없을 수 있어, 바로 앞의 pointerdown 에서 본 값을 쓴다.
   let pointerType = '';
-  listen(frameDocument, 'pointermove', (event) => {
+  const follow = (event: Event) => {
     const { screenX, screenY } = event as PointerEvent;
     tracker.move({ x: screenX, y: screenY });
-  });
+  };
+  const noteInput = (event: Event) => {
+    if (event.isTrusted) tracker.input(now());
+  };
+  // 좌표는 모니터 기준(screenX, screenY)이라 바깥 화면과 iframe 안이 한 줄로 이어진다.
+  listen(frameDocument, 'pointermove', follow);
+  listen(hostDocument, 'pointermove', follow);
   listen(frameDocument, 'pointerdown', (event) => {
     pointerType = (event as PointerEvent).pointerType;
-    if (event.isTrusted) tracker.input(now());
+    noteInput(event);
   });
-  listen(frameDocument, 'keydown', (event) => {
-    if (event.isTrusted) tracker.input(now());
+  listen(frameDocument, 'keydown', noteInput);
+  listen(hostDocument, 'pointerdown', noteInput);
+  listen(hostDocument, 'keydown', noteInput);
+  // 바깥 화면에서 마우스로 누른 자리도 포인터가 있던 곳으로 적어 둔다. 판단은 플레이어 안의 클릭만 한다.
+  listen(hostDocument, 'click', (event) => {
+    const click = event as PointerEvent;
+    if (click.isTrusted && click.detail > 0 && (click.pointerType ?? 'mouse') === 'mouse') follow(click);
   });
   listen(frameDocument, 'click', (event) => {
     if (!event.isTrusted && internalClicks > 0) return;
@@ -95,12 +126,38 @@ export function attachSuspicionWatch({ iframe, instance, onSuspicion }: Suspicio
     );
     if (kind) report({ kind, target: describeTarget(event.target) });
   });
-  // 포인터가 플레이어 밖으로 나가거나 창이 가려지면 그동안 어디로 갔는지 알 수 없다.
+  // 포인터가 문서 밖으로 나가거나 창이 가려지면 그동안 어디로 갔는지 알 수 없다.
   // pointerleave 는 번지지 않지만, 캡처 단계로 들으면 안쪽 요소를 떠날 때마다 불린다. 문서 전체를 떠날 때만 본다.
-  listen(frameDocument.documentElement, 'pointerleave', (event) => {
-    if (event.target === frameDocument.documentElement) tracker.leave();
-  });
+  // 플레이어에서 바깥 화면으로 나간 것이면 곧 바깥 화면의 움직임이 이어져 위치를 다시 알게 된다.
+  for (const root of [frameDocument.documentElement, hostDocument.documentElement]) {
+    listen(root, 'pointerleave', (event) => {
+      if (event.target === root) tracker.leave();
+    });
+  }
   listen(hostDocument, 'visibilitychange', () => tracker.leave());
+
+  // ── 재생
+  if (video) {
+    listen(video, 'play', () => {
+      const kind = tracker.played(now());
+      if (kind) report({ kind });
+    });
+  }
+  // 키보드의 재생 키나 브라우저의 미디어 조작 단추로 재생하면 페이지에는 입력 이벤트가 오지 않는다.
+  // 그 조작을 직접 받아서 사용자 입력으로 적어 둔다. 켜 둔 동안에만 받는다.
+  const media = frameWindow.navigator.mediaSession as MediaSession | undefined;
+  const handleMedia = (action: 'play' | 'pause', handler: (() => void) | null) => {
+    try {
+      media?.setActionHandler(action, handler);
+    } catch {
+      // 이 조작을 지원하지 않는 브라우저면 그대로 둔다.
+    }
+  };
+  const takeMediaKeys = (on: boolean) => {
+    handleMedia('play', on ? () => (tracker.input(now()), instance.play()) : null);
+    handleMedia('pause', on ? () => (tracker.input(now()), instance.pause()) : null);
+  };
+  cleanups.push(() => takeMediaKeys(false));
 
   // ── 문제를 본 시각과 채점한 시각
   // 단추로 여는 문항은 대화상자가 열린 때, 영상 위에 펼쳐지는 문항은 나타난 때부터 읽을 수 있다.
@@ -127,15 +184,25 @@ export function attachSuspicionWatch({ iframe, instance, onSuspicion }: Suspicio
 
   return {
     update(next) {
+      if (next !== enabled) takeMediaKeys(next);
       enabled = next;
       // 자동화 도구가 조종하는 브라우저는 스스로 그렇다고 밝힌다. 켤 때 한 번만 알린다.
-      if (enabled && !webdriverReported && (frameWindow.navigator.webdriver || window.navigator.webdriver)) {
-        webdriverReported = true;
-        report({ kind: 'webdriver' });
+      if (enabled && !environmentReported) {
+        environmentReported = true;
+        const renderer = readRenderer(hostDocument);
+        const findings = environmentFindings({
+          webdriver: Boolean(frameWindow.navigator.webdriver || window.navigator.webdriver),
+          userAgent: frameWindow.navigator.userAgent,
+          renderer,
+        });
+        for (const kind of findings) report(kind === 'software-gpu' && renderer ? { kind, note: renderer } : { kind });
       }
     },
     forgetPointer() {
       tracker.leave();
+    },
+    acknowledge() {
+      tracker.input(now());
     },
     destroy() {
       detached = true;

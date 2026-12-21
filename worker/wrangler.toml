@@ -1,6 +1,8 @@
-# 배포한 화면(GitHub Pages)의 Turnstile 토큰을 검증하는 Worker.
+# 배포한 화면(GitHub Pages)이 부르는 Worker. Turnstile 토큰 검증, 감사 기록, 패스키 본인 확인을 맡는다.
 # 올리기: pnpm dlx wrangler@4 deploy --config worker/wrangler.toml
-# 비밀 키: pnpm dlx wrangler@4 secret put TURNSTILE_SECRET --config worker/wrangler.toml  (값은 여기에 적지 않는다)
+# 비밀 값 (값은 여기에 적지 않는다):
+#   pnpm dlx wrangler@4 secret put TURNSTILE_SECRET --config worker/wrangler.toml   Turnstile 비밀 키
+#   pnpm dlx wrangler@4 secret put PRESENCE_SECRET --config worker/wrangler.toml    패스키 서명용. 아무 긴 임의 값
 name = "lms-turnstile-verify"
 main = "index.ts"
 compatibility_date = "2026-12-01"
@@ -12,3 +14,9 @@ preview_urls = false
 ALLOWED_ORIGINS = "https://kimhg1995.github.io"
 # 이 주소에서 발급된 토큰만 받는다. Turnstile 위젯의 허용 주소와 같아야 한다.
 TURNSTILE_HOSTNAMES = "kimhg1995.github.io"
+# 패스키를 묶어 둘 서비스 이름. 화면의 호스트 이름과 같아야 한다.
+PRESENCE_RP_IDS = "kimhg1995.github.io"
+
+# 감사 기록과 본인 확인 결과(console.log)를 Workers Logs 에 쌓는다. 대시보드의 Worker > Logs 에서 본다.
+[observability]
+enabled = true

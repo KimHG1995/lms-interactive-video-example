@@ -29,6 +29,12 @@ export interface PlayerPolicy {
    * 켜면 의심 입력도 함께 기록한다. 확인에는 컴포넌트의 challenge 설정(Cloudflare Turnstile 사이트 키)이 필요하다.
    */
   challengeSuspicious: boolean;
+  /**
+   * 의심이 이 횟수만큼 쌓이면 수강을 잠그고 본인 확인을 요구한다. 0 이면 잠그지 않는다.
+   * 켜면 의심 입력도 함께 기록한다. 본인 확인에는 컴포넌트의 identity 설정이 필요하다.
+   * 사람 확인을 통과했는지와 상관없이 센다. 에이전트는 사람 확인을 통과하기 때문이다.
+   */
+  lockAfter: number;
 }
 
 export const DEFAULT_POLICY: PlayerPolicy = {
@@ -43,10 +49,13 @@ export const DEFAULT_POLICY: PlayerPolicy = {
   contextMenu: true,
   detectAutomation: false,
   challengeSuspicious: false,
+  lockAfter: 0,
 };
 
 export const SEEK_MODES: readonly SeekMode[] = ['free', 'watched', 'locked'];
 export const SPEED_LIMITS: readonly number[] = [1, 1.5, 2];
+/** 의심 누적 잠금으로 고를 수 있는 횟수. 0 은 끔 */
+export const LOCK_LIMITS: readonly number[] = [0, 1, 3, 5];
 
 const FLAGS = { '0': false, '1': true } as const;
 const flag = (value: string | null): boolean | undefined =>
@@ -57,6 +66,7 @@ export function parsePolicy(search: string, base: PlayerPolicy = DEFAULT_POLICY)
   const query = new URLSearchParams(search);
   const seek = query.get('seek') as SeekMode | null;
   const speed = Number(query.get('speed') ?? Number.NaN);
+  const lock = Number(query.get('lock') ?? Number.NaN);
   return {
     seek: seek !== null && SEEK_MODES.includes(seek) ? seek : base.seek,
     maxSpeed: SPEED_LIMITS.includes(speed) ? speed : base.maxSpeed,
@@ -69,6 +79,7 @@ export function parsePolicy(search: string, base: PlayerPolicy = DEFAULT_POLICY)
     contextMenu: flag(query.get('menu')) ?? base.contextMenu,
     detectAutomation: flag(query.get('auto')) ?? base.detectAutomation,
     challengeSuspicious: flag(query.get('captcha')) ?? base.challengeSuspicious,
+    lockAfter: LOCK_LIMITS.includes(lock) ? lock : base.lockAfter,
   };
 }
 
@@ -93,12 +104,13 @@ export function serializePolicy(policy: PlayerPolicy, base: PlayerPolicy = DEFAU
   for (const [key, name] of BOOLEAN_FLAGS) {
     if (policy[key] !== base[key]) query.set(name, policy[key] ? '1' : '0');
   }
+  if (policy.lockAfter !== base.lockAfter) query.set('lock', String(policy.lockAfter));
   return query.toString();
 }
 
-/** 플레이어 안의 입력을 지켜볼지. 의심 기록과 사람 확인 가운데 하나라도 켜면 본다. */
+/** 플레이어 안의 입력을 지켜볼지. 의심 기록, 사람 확인, 의심 누적 잠금 가운데 하나라도 켜면 본다. */
 export function watchesAutomation(policy: PlayerPolicy): boolean {
-  return policy.detectAutomation || policy.challengeSuspicious;
+  return policy.detectAutomation || policy.challengeSuspicious || policy.lockAfter > 0;
 }
 
 /** H5P Interactive Video 의 override.preventSkippingMode 에 해당하는 값 */
