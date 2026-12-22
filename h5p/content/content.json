@@ -1,0 +1,580 @@
+{
+  "interactiveVideo": {
+    "video": {
+      "startScreenOptions": {
+        "title": "베리 스무디 만들기 퀴즈",
+        "hideStartTitle": false,
+        "shortStartDescription": "영상 중간에 나오는 버튼을 눌러 문제를 풀어 보세요."
+      },
+      "textTracks": {
+        "videoTrack": [
+          {
+            "label": "한국어",
+            "kind": "subtitles",
+            "srcLang": "ko",
+            "track": {
+              "path": "videos/captions.ko.vtt",
+              "mime": "text/vtt"
+            }
+          }
+        ]
+      },
+      "files": [
+        {
+          "path": "videos/berry-smoothie.mp4",
+          "mime": "video/mp4",
+          "copyright": {
+            "license": "CC BY",
+            "version": "3.0",
+            "title": "Berry Smoothie",
+            "author": "Joanna Siemek",
+            "source": "https://vimeo.com/68264542"
+          }
+        }
+      ]
+    },
+    "assets": {
+      "interactions": [
+        {
+          "duration": {
+            "from": 1,
+            "to": 9
+          },
+          "x": 4,
+          "y": 8,
+          "displayType": "button",
+          "pause": false,
+          "label": "<p>재료 보기</p>",
+          "libraryTitle": "텍스트",
+          "action": {
+            "library": "H5P.Text 1.1",
+            "params": {
+              "text": "<p><strong>베리 스무디 재료</strong></p><ul><li>우유 1컵</li><li>블루베리 100g</li><li>딸기 200g</li><li>가당 연유 2큰술</li><li>오트밀 쿠키 4개</li></ul>"
+            },
+            "subContentId": "864d8f9c-5ba7-5b3e-98c5-9ec7ef6a52b3",
+            "metadata": {
+              "contentType": "Text",
+              "license": "U",
+              "title": "재료 목록"
+            }
+          }
+        },
+        {
+          "duration": {
+            "from": 12.5,
+            "to": 15
+          },
+          "x": 6,
+          "y": 60,
+          "displayType": "button",
+          "pause": true,
+          "label": "<p>문제 1</p>",
+          "libraryTitle": "객관식",
+          "adaptivity": {
+            "correct": {
+              "allowOptOut": false,
+              "message": "",
+              "seekLabel": ""
+            },
+            "wrong": {
+              "seekTo": 9,
+              "allowOptOut": true,
+              "message": "<p>과일을 손질하는 장면을 다시 보고 올까요?</p>",
+              "seekLabel": "다시 보기"
+            },
+            "requireCompletion": false
+          },
+          "action": {
+            "library": "H5P.MultiChoice 1.16",
+            "params": {
+              "UI": {
+                "checkAnswerButton": "정답 확인",
+                "submitAnswerButton": "제출",
+                "showSolutionButton": "정답 보기",
+                "tryAgainButton": "다시 풀기",
+                "tipsLabel": "도움말 보기",
+                "scoreBarLabel": ":total점 중 :num점",
+                "tipAvailable": "도움말 있음",
+                "feedbackAvailable": "피드백 있음",
+                "readFeedback": "피드백 읽기",
+                "wrongAnswer": "오답",
+                "correctAnswer": "정답",
+                "shouldCheck": "골랐어야 하는 보기입니다",
+                "shouldNotCheck": "고르지 말았어야 하는 보기입니다",
+                "noInput": "정답을 보려면 먼저 답을 고르세요",
+                "a11yCheck": "정답을 체크하세요. 답변은 정답, 오답 혹은 미답변으로 표기될 것입니다.",
+                "a11yShowSolution": "해답 보이기. 올바른 해답과 함께 표기될 것입니다.",
+                "a11yRetry": "다시 풉니다. 답을 모두 지우고 처음부터 시작합니다."
+              },
+              "confirmCheck": {
+                "header": "완료?",
+                "body": "정말 끝내시겠습니까?",
+                "cancelLabel": "취소",
+                "confirmLabel": "완료"
+              },
+              "confirmRetry": {
+                "header": "재시도?",
+                "body": "다시 시도하시겠습니까?",
+                "cancelLabel": "취소",
+                "confirmLabel": "확인"
+              },
+              "question": "<p>지금 꼭지를 따고 있는 과일은 무엇일까요?</p>",
+              "answers": [
+                {
+                  "text": "<div>딸기</div>",
+                  "correct": true,
+                  "tipsAndFeedback": {
+                    "chosenFeedback": "<div>맞아요. 딸기는 초록색 꼭지를 따고 씁니다.</div>"
+                  }
+                },
+                {
+                  "text": "<div>블루베리</div>",
+                  "correct": false,
+                  "tipsAndFeedback": {
+                    "chosenFeedback": "<div>블루베리는 손질 없이 그대로 넣어요.</div>"
+                  }
+                },
+                {
+                  "text": "<div>라즈베리</div>",
+                  "correct": false,
+                  "tipsAndFeedback": {}
+                },
+                {
+                  "text": "<div>체리</div>",
+                  "correct": false,
+                  "tipsAndFeedback": {}
+                }
+              ],
+              "behaviour": {
+                "type": "single",
+                "randomAnswers": true,
+                "enableRetry": true,
+                "enableSolutionsButton": true,
+                "passPercentage": 100
+              }
+            },
+            "subContentId": "b3d98d4a-4189-5d77-ac96-091e0b8bf4bd",
+            "metadata": {
+              "contentType": "Multiple Choice",
+              "license": "U",
+              "title": "손질하는 과일"
+            }
+          }
+        },
+        {
+          "duration": {
+            "from": 29,
+            "to": 31.5
+          },
+          "x": 30,
+          "y": 12,
+          "width": 26,
+          "height": 14,
+          "displayType": "poster",
+          "buttonOnMobile": true,
+          "pause": true,
+          "label": "<p>문제 2</p>",
+          "libraryTitle": "참/거짓",
+          "visuals": {
+            "backgroundColor": "rgb(255, 255, 255)",
+            "boxShadow": true
+          },
+          "action": {
+            "library": "H5P.TrueFalse 1.8",
+            "params": {
+              "l10n": {
+                "trueText": "참",
+                "falseText": "거짓",
+                "score": "@total점 중 @score점",
+                "checkAnswer": "정답 확인",
+                "submitAnswer": "제출",
+                "showSolutionButton": "정답 보기",
+                "tryAgain": "다시 풀기",
+                "wrongAnswerMessage": "오답",
+                "correctAnswerMessage": "정답",
+                "scoreBarLabel": ":total점 중 :num점",
+                "a11yCheck": "정답을 체크하세요. 답변은 정답, 오답 혹은 미답변으로 표기될 것입니다.",
+                "a11yShowSolution": "해답 보이기. 올바른 해답과 함께 표기될 것입니다.",
+                "a11yRetry": "다시 풉니다. 답을 모두 지우고 처음부터 시작합니다."
+              },
+              "confirmCheck": {
+                "header": "완료?",
+                "body": "정말 끝내시겠습니까?",
+                "cancelLabel": "취소",
+                "confirmLabel": "완료"
+              },
+              "confirmRetry": {
+                "header": "재시도?",
+                "body": "다시 시도하시겠습니까?",
+                "cancelLabel": "취소",
+                "confirmLabel": "확인"
+              },
+              "question": "<p>오트밀 쿠키는 과일보다 먼저 유리병에 들어갔다.</p>",
+              "correct": "false",
+              "behaviour": {
+                "enableRetry": true,
+                "enableSolutionsButton": true,
+                "feedbackOnCorrect": "맞아요. 과일이 먼저, 쿠키는 맨 나중에 들어갔습니다.",
+                "feedbackOnWrong": "과일이 먼저 들어가고 쿠키는 맨 나중이었어요."
+              }
+            },
+            "subContentId": "6911084b-4b3b-53d4-ac8c-8b83bc426f7e",
+            "metadata": {
+              "contentType": "True/False Question",
+              "license": "U",
+              "title": "재료 넣는 순서"
+            }
+          }
+        },
+        {
+          "duration": {
+            "from": 35,
+            "to": 41
+          },
+          "x": 6,
+          "y": 12,
+          "displayType": "button",
+          "pause": true,
+          "label": "<p>문제 3</p>",
+          "libraryTitle": "빈칸 채우기",
+          "action": {
+            "library": "H5P.Blanks 1.14",
+            "params": {
+              "showSolutions": "정답 보기",
+              "tryAgain": "다시 풀기",
+              "checkAnswer": "정답 확인",
+              "submitAnswer": "제출",
+              "notFilledOut": "정답을 보려면 빈칸을 모두 채우세요",
+              "answerIsCorrect": "':ans' 정답입니다",
+              "answerIsWrong": "':ans' 오답입니다",
+              "answeredCorrectly": "정답",
+              "answeredIncorrectly": "오답",
+              "solutionLabel": "정답:",
+              "inputLabel": "빈칸 @total개 중 @num번째",
+              "inputHasTipLabel": "도움말 있음",
+              "tipLabel": "도움말",
+              "confirmCheck": {
+                "header": "완료?",
+                "body": "정말 끝내시겠습니까?",
+                "cancelLabel": "취소",
+                "confirmLabel": "완료"
+              },
+              "confirmRetry": {
+                "header": "재시도?",
+                "body": "다시 시도하시겠습니까?",
+                "cancelLabel": "취소",
+                "confirmLabel": "확인"
+              },
+              "scoreBarLabel": ":total점 중 :num점",
+              "a11yCheck": "정답을 확인하세요. 답변은 정답, 오답, 혹은 미답변으로 표기될 것입니다.",
+              "a11yShowSolution": "해답 표시. 올바른 해답이 표기될 것입니다.",
+              "a11yRetry": "다시 풉니다. 답을 모두 지우고 처음부터 시작합니다.",
+              "a11yCheckingModeHeader": "확인 모드",
+              "text": "<p>빈칸에 알맞은 재료를 써 넣으세요.</p>",
+              "questions": [
+                "<p>딸기와 *블루베리/블루 베리*를 *우유*, 오트밀 *쿠키/과자*와 함께 갈면 스무디가 됩니다.</p>"
+              ],
+              "behaviour": {
+                "caseSensitive": false,
+                "enableRetry": true,
+                "enableSolutionsButton": true,
+                "acceptSpellingErrors": false
+              }
+            },
+            "subContentId": "37bc2e8e-2ed0-5cd0-929c-bb475884d764",
+            "metadata": {
+              "contentType": "Fill in the Blanks",
+              "license": "U",
+              "title": "스무디 재료 빈칸"
+            }
+          }
+        },
+        {
+          "duration": {
+            "from": 45.5,
+            "to": 50
+          },
+          "x": 6,
+          "y": 12,
+          "displayType": "button",
+          "pause": true,
+          "label": "<p>문제 4</p>",
+          "libraryTitle": "단어 끌어다 놓기",
+          "action": {
+            "library": "H5P.DragText 1.10",
+            "params": {
+              "checkAnswer": "정답 확인",
+              "submitAnswer": "제출",
+              "tryAgain": "다시 풀기",
+              "showSolution": "정답 보기",
+              "dropZoneIndex": "놓는 칸 @index.",
+              "empty": "놓는 칸 @index 이(가) 비어 있습니다.",
+              "contains": "놓는 칸 @index 에 @draggable 이(가) 들어 있습니다.",
+              "ariaDraggableIndex": "단어 @count개 중 @index번째.",
+              "tipLabel": "도움말 보기",
+              "correctText": "정답!",
+              "incorrectText": "오답!",
+              "resetDropTitle": "놓은 단어 되돌리기",
+              "resetDropDescription": "이 칸을 비울까요?",
+              "grabbed": "단어를 집었습니다.",
+              "cancelledDragging": "끌기를 취소했습니다.",
+              "correctAnswer": "정답:",
+              "feedbackHeader": "피드백",
+              "scoreBarLabel": ":total점 중 :num점",
+              "a11yCheck": "정답을 체크하세요. 답변은 정답, 오답 혹은 미답변으로 표기될 것입니다.",
+              "a11yShowSolution": "해답 보이기. 올바른 해답과 함께 표기될 것입니다.",
+              "a11yRetry": "다시 풉니다. 답을 모두 지우고 처음부터 시작합니다.",
+              "taskDescription": "<p>유리병에 재료를 넣은 순서대로 끌어다 놓으세요.</p>",
+              "textField": "첫 번째 *블루베리*\n두 번째 *딸기*\n세 번째 *연유*\n네 번째 *우유*\n다섯 번째 *오트밀 쿠키*",
+              "behaviour": {
+                "enableRetry": true,
+                "enableSolutionsButton": true,
+                "instantFeedback": false
+              }
+            },
+            "subContentId": "f017f602-26fc-5ff1-96a6-98148a1c3eac",
+            "metadata": {
+              "contentType": "Drag the Words",
+              "license": "U",
+              "title": "재료를 넣은 순서"
+            }
+          }
+        },
+        {
+          "duration": {
+            "from": 57.5,
+            "to": 60
+          },
+          "x": 6,
+          "y": 12,
+          "displayType": "button",
+          "pause": true,
+          "label": "<p>문제 5</p>",
+          "libraryTitle": "단일 선택 묶음",
+          "action": {
+            "library": "H5P.SingleChoiceSet 1.11",
+            "params": {
+              "l10n": {
+                "nextButtonLabel": "다음 문제",
+                "showSolutionButtonLabel": "정답 보기",
+                "retryButtonLabel": "다시 풀기",
+                "solutionViewTitle": "정답 목록",
+                "correctText": "정답!",
+                "incorrectText": "오답!",
+                "shouldSelect": "골랐어야 하는 보기입니다",
+                "shouldNotSelect": "고르지 말았어야 하는 보기입니다",
+                "muteButtonLabel": "효과음 끄기",
+                "closeButtonLabel": "닫기",
+                "slideOfTotal": ":total문항 중 :num번째",
+                "scoreBarLabel": ":total점 중 :num점",
+                "solutionListQuestionNumber": "문제 :num",
+                "a11yShowSolution": "해답 표시. 올바른 해답이 표기될 것입니다.",
+                "a11yRetry": "다시 풉니다. 답을 모두 지우고 처음부터 시작합니다."
+              },
+              "choices": [
+                {
+                  "subContentId": "c0ffee00-0005-4000-8000-000000000001",
+                  "question": "<p>재료를 가는 데 쓴 도구는?</p>",
+                  "answers": [
+                    "<p>핸드 블렌더</p>",
+                    "<p>절구</p>",
+                    "<p>강판</p>"
+                  ]
+                },
+                {
+                  "subContentId": "c0ffee00-0005-4000-8000-000000000002",
+                  "question": "<p>완성한 스무디 위에 올린 것은?</p>",
+                  "answers": [
+                    "<p>딸기와 블루베리</p>",
+                    "<p>민트 잎</p>",
+                    "<p>쿠키 조각</p>"
+                  ]
+                }
+              ],
+              "behaviour": {
+                "autoContinue": true,
+                "soundEffectsEnabled": false,
+                "enableRetry": true,
+                "enableSolutionsButton": true,
+                "passPercentage": 100
+              }
+            },
+            "subContentId": "f410ff1e-3a54-5d01-b258-fe04e6788150",
+            "metadata": {
+              "contentType": "Single Choice Set",
+              "license": "U",
+              "title": "갈기와 담아내기"
+            }
+          }
+        },
+        {
+          "duration": {
+            "from": 62,
+            "to": 65
+          },
+          "x": 6,
+          "y": 12,
+          "displayType": "button",
+          "pause": true,
+          "label": "<p>마무리 요약</p>",
+          "libraryTitle": "요약",
+          "action": {
+            "library": "H5P.Summary 1.10",
+            "params": {
+              "solvedLabel": "진행:",
+              "scoreLabel": "틀린 횟수:",
+              "resultLabel": "결과",
+              "labelCorrect": "정답입니다.",
+              "labelIncorrect": "틀렸습니다. 다시 골라 보세요.",
+              "alternativeIncorrectLabel": "오답",
+              "labelCorrectAnswers": "정답입니다.",
+              "tipButtonLabel": "도움말 보기",
+              "scoreBarLabel": ":total점 중 :num점",
+              "progressText": ":total개 중 :num개 진행",
+              "intro": "<p>알맞은 문장을 고르세요.</p>",
+              "summaries": [
+                {
+                  "subContentId": "c0ffee00-0006-4000-8000-000000000001",
+                  "summary": [
+                    "<p>이 스무디에는 딸기, 블루베리, 우유, 연유, 오트밀 쿠키가 들어간다.</p>",
+                    "<p>이 스무디에는 라즈베리, 블랙베리, 생크림, 초코 쿠키가 들어간다.</p>",
+                    "<p>이 스무디에는 딸기, 바나나, 요거트, 꿀이 들어간다.</p>"
+                  ],
+                  "tip": ""
+                },
+                {
+                  "subContentId": "c0ffee00-0006-4000-8000-000000000002",
+                  "summary": [
+                    "<p>재료를 유리병에 담아 갈고, 잔에 따라 베리를 올린다.</p>",
+                    "<p>재료를 냄비에 끓여 식힌 뒤 잔에 따른다.</p>",
+                    "<p>재료를 갈아 하룻밤 얼린 뒤 잔에 담는다.</p>"
+                  ],
+                  "tip": ""
+                }
+              ]
+            },
+            "subContentId": "56cbbb7d-1058-5ac9-b445-b32ddaa1c699",
+            "metadata": {
+              "contentType": "Summary",
+              "license": "U",
+              "title": "마무리 요약"
+            }
+          }
+        }
+      ],
+      "bookmarks": [
+        {
+          "time": 0.5,
+          "label": "재료 소개"
+        },
+        {
+          "time": 11,
+          "label": "딸기 손질"
+        },
+        {
+          "time": 15,
+          "label": "병에 담기"
+        },
+        {
+          "time": 32,
+          "label": "갈기"
+        },
+        {
+          "time": 45,
+          "label": "잔에 따르기"
+        },
+        {
+          "time": 57,
+          "label": "완성"
+        }
+      ],
+      "endscreens": [
+        {
+          "time": 66,
+          "label": "1:06 제출 화면"
+        }
+      ]
+    },
+    "summary": {
+      "displayAt": 3,
+      "task": {
+        "library": "H5P.Summary 1.10",
+        "params": {
+          "solvedLabel": "진행:",
+          "scoreLabel": "틀린 횟수:",
+          "resultLabel": "결과",
+          "labelCorrect": "정답입니다.",
+          "labelIncorrect": "틀렸습니다. 다시 골라 보세요.",
+          "alternativeIncorrectLabel": "오답",
+          "labelCorrectAnswers": "정답입니다.",
+          "tipButtonLabel": "도움말 보기",
+          "scoreBarLabel": ":total점 중 :num점",
+          "progressText": ":total개 중 :num개 진행"
+        },
+        "subContentId": "a8c106e5-209f-57d3-ac14-4ffa53dd4919",
+        "metadata": {
+          "contentType": "Summary",
+          "license": "U",
+          "title": "요약"
+        }
+      }
+    }
+  },
+  "override": {
+    "autoplay": false,
+    "loop": false,
+    "showBookmarksmenuOnLoad": false,
+    "showRewind10": true,
+    "preventSkippingMode": "none",
+    "deactivateSound": false
+  },
+  "l10n": {
+    "interaction": "인터랙션",
+    "play": "재생",
+    "pause": "일시 정지",
+    "mute": "음소거 (지금은 소리 켜짐)",
+    "unmute": "음소거 해제 (지금은 소리 꺼짐)",
+    "quality": "화질",
+    "captions": "자막",
+    "close": "닫기",
+    "fullscreen": "전체 화면",
+    "exitFullscreen": "전체 화면 종료",
+    "summary": "요약 대화 상자 열기",
+    "bookmarks": "책갈피",
+    "endscreen": "제출 화면",
+    "defaultAdaptivitySeekLabel": "계속하기",
+    "continueWithVideo": "영상 계속 보기",
+    "more": "플레이어 옵션 더 보기",
+    "playbackRate": "재생 속도",
+    "rewind10": "10초 되감기",
+    "navDisabled": "구간 이동이 꺼져 있습니다",
+    "navForwardDisabled": "앞으로 건너뛰기가 꺼져 있습니다",
+    "sndDisabled": "소리가 꺼져 있습니다",
+    "requiresCompletionWarning": "모든 문항을 맞혀야 계속 볼 수 있습니다.",
+    "back": "뒤로",
+    "hours": "시간",
+    "minutes": "분",
+    "seconds": "초",
+    "currentTime": "현재 시간:",
+    "totalTime": "총 시간:",
+    "singleInteractionAnnouncement": "인터랙션이 나타났습니다:",
+    "multipleInteractionsAnnouncement": "인터랙션이 여러 개 나타났습니다.",
+    "videoPausedAnnouncement": "영상이 멈췄습니다",
+    "content": "콘텐츠",
+    "answered": "@answered개 답함",
+    "endcardTitle": "@answered개 문항에 답했습니다",
+    "endcardInformation": "@answered개 문항에 답했습니다. 아래 버튼을 눌러 답안을 제출하세요.",
+    "endcardInformationOnSubmitButtonDisabled": "@answered개 문항에 답했습니다.",
+    "endcardInformationNoAnswers": "아직 답한 문항이 없습니다.",
+    "endcardInformationMustHaveAnswer": "한 문항 이상 답해야 답안을 제출할 수 있습니다.",
+    "endcardSubmitButton": "답안 제출",
+    "endcardSubmitMessage": "답안을 제출했습니다!",
+    "endcardTableRowAnswered": "답한 문항",
+    "endcardTableRowScore": "점⁠수",
+    "endcardAnsweredScore": "답함",
+    "endCardTableRowSummaryWithScore": "@minutes분 @seconds초에 나온 문항 @question 에서 @total점 중 @score점을 받았습니다.",
+    "endCardTableRowSummaryWithoutScore": "@minutes분 @seconds초에 나온 문항 @question 에 답했습니다.",
+    "videoProgressBar": "영상 진행 막대",
+    "howToCreateInteractions": "Play the video to start creating interactions"
+  }
+}
