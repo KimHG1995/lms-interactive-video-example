@@ -44,3 +44,31 @@ test('새로 보는 의심도 종류에 맞는 말로 적는다', () => {
     '1:15 의 문제가 사용자 입력 없이 채점됨',
   );
 });
+
+test('빈칸의 글과 키 간격에서 짚은 의심을 종류에 맞는 말로 적는다', () => {
+  assert.equal(
+    describeSuspicion({ kind: 'silent-text', at: 75, value: 2 }),
+    '1:15 에 빈칸의 글이 입력 없이 바뀜 (2자)',
+  );
+  assert.equal(
+    describeSuspicion({ kind: 'scripted-text', at: 75, value: 2 }),
+    '1:15 에 스크립트가 만든 입력으로 빈칸이 채워짐 (2자)',
+  );
+  assert.equal(
+    describeSuspicion({ kind: 'inserted-text', at: 31, value: 10 }),
+    '0:31 에 키를 누르지 않고 빈칸에 10자가 한 번에 들어옴',
+  );
+  assert.equal(
+    describeSuspicion({ kind: 'uncomposed-hangul', at: 31, value: 1 }),
+    '0:31 에 한글이 조합 과정 없이 빈칸에 들어옴',
+  );
+  assert.equal(describeSuspicion({ kind: 'pasted-text', at: 9, value: 4 }), '0:09 에 빈칸에 붙여 넣음 (4자)');
+  assert.equal(
+    describeSuspicion({ kind: 'fast-keys', at: 9, value: 12 }),
+    '0:09 에 사람 손보다 빠르게 키가 이어짐 (간격 12ms 이내)',
+  );
+  assert.equal(
+    describeSuspicion({ kind: 'regular-keys', at: 150, value: 2 }),
+    '2:30 에 키 간격이 거의 같음 (차이 2ms 이내)',
+  );
+});

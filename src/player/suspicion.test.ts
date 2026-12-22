@@ -73,13 +73,66 @@ test('움직임 없이 다른 자리에서 난 클릭도 기록한다', () => {
 });
 
 test('크게 움직인 뒤에도 조금씩 더 움직여 멈춘 뒤 눌렀으면 의심하지 않는다', () => {
+  // 사람이 마우스를 휙 옮기면 한 걸음이 크게 찍히지만, 멈추기까지 여러 걸음에 걸쳐 느려진다.
   const tracker = createSuspicionTracker();
   tracker.move({ x: 10, y: 10 });
   tracker.move({ x: 400, y: 300 }); // 빠르게 휙 옮김
   tracker.move({ x: 412, y: 306 });
   tracker.move({ x: 416, y: 308 });
+  tracker.move({ x: 417, y: 308 });
 
-  assert.equal(tracker.click(mouse(416, 308), 1000), null);
+  assert.equal(tracker.click(mouse(417, 308), 1000), null);
+});
+
+test('건너뛴 뒤 제자리에서 한 번 더 움직였다고 경로로 치지 않는다', () => {
+  // 자동화 도구가 올려놓기(hover)를 한 다음 누르면 같은 자리에 이동 이벤트가 한 번 더 난다.
+  const tracker = createSuspicionTracker();
+  glide(tracker, [10, 10], [100, 100]);
+  tracker.click(mouse(100, 100), 1000);
+
+  tracker.move({ x: 480, y: 320 });
+  tracker.move({ x: 480, y: 320 });
+  tracker.move({ x: 480, y: 320 });
+  tracker.move({ x: 480, y: 320 });
+  assert.equal(tracker.click(mouse(480, 320), 2000), 'pathless');
+});
+
+test('건너뛴 뒤 한두 걸음만 더 움직인 것도 경로로 치지 않는다', () => {
+  const tracker = createSuspicionTracker();
+  glide(tracker, [10, 10], [100, 100]);
+  tracker.click(mouse(100, 100), 1000);
+
+  tracker.move({ x: 470, y: 314 });
+  tracker.move({ x: 480, y: 320 });
+  assert.equal(tracker.click(mouse(480, 320), 2000), 'pathless');
+
+  tracker.move({ x: 200, y: 120 });
+  tracker.move({ x: 204, y: 122 });
+  tracker.move({ x: 207, y: 123 });
+  assert.equal(tracker.click(mouse(207, 123), 3000), 'pathless');
+});
+
+test('건너뛴 뒤로 걸음이 이어지다 또 건너뛰면 거기서부터 다시 센다', () => {
+  const tracker = createSuspicionTracker();
+  tracker.move({ x: 10, y: 10 });
+  tracker.move({ x: 400, y: 300 });
+  tracker.move({ x: 405, y: 303 });
+  tracker.move({ x: 409, y: 305 });
+  tracker.move({ x: 412, y: 306 });
+  tracker.move({ x: 60, y: 40 }); // 다시 한 번에 옮겨 감
+  tracker.move({ x: 63, y: 42 });
+
+  assert.equal(tracker.click(mouse(63, 42), 1000), 'pathless');
+});
+
+test('포인터가 밖에 나갔다 오면 그 전에 건너뛴 것은 잊는다', () => {
+  const tracker = createSuspicionTracker();
+  tracker.move({ x: 10, y: 10 });
+  tracker.move({ x: 400, y: 300 });
+  tracker.leave();
+  tracker.move({ x: 120, y: 90 });
+
+  assert.equal(tracker.click(mouse(121, 90), 1000), null);
 });
 
 test('같은 자리에서 다시 누르는 것은 의심하지 않는다', () => {
@@ -326,6 +379,16 @@ test('누적해서 잠글 의심과 참고로만 적을 의심을 가른다', ()
   }
   // 사람도 흔히 걸리는 것은 세지 않는다: 가상 PC 의 소프트웨어 그래픽, 빨리 푼 문제
   for (const kind of ['software-gpu', 'fast-answer', 'regular-answers'] as const) {
+    assert.equal(countsAsStrike(kind), false, kind);
+  }
+});
+
+test('빈칸의 글과 키 간격에서 짚은 의심도 셀 것과 참고할 것을 가른다', () => {
+  for (const kind of ['silent-text', 'scripted-text', 'inserted-text', 'uncomposed-hangul', 'fast-keys'] as const) {
+    assert.equal(countsAsStrike(kind), true, kind);
+  }
+  // 사람도 흔히 하는 것은 세지 않는다: 붙여넣기. 고른 간격은 짧은 답에서 우연히 맞을 수 있다.
+  for (const kind of ['pasted-text', 'regular-keys'] as const) {
     assert.equal(countsAsStrike(kind), false, kind);
   }
 });

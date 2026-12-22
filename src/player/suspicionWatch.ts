@@ -1,10 +1,11 @@
 // 플레이어 안의 입력을 지켜보다가 자동 조작으로 의심되는 것을 알린다 (정책의 detectAutomation).
-// 판단은 suspicion.ts 가 하고, 여기서는 iframe 안팎의 이벤트와 문항 상태를 거기에 전한다.
+// 판단은 suspicion.ts 와 typing.ts 가 하고, 여기서는 iframe 안팎의 이벤트와 문항 상태를 거기에 전한다.
 // 포인터 위치와 사용자 입력은 바깥 화면에서도 따라간다. 플레이어 밖을 누르다 들어오는 좌표 클릭을 놓치지 않고,
 // 바깥 화면의 단추로 시작한 재생을 입력 없는 재생으로 잘못 짚지 않으려는 것이다.
 import { GRADED_VERBS } from './answerGate.ts';
 import { createSuspicionTracker, environmentFindings } from './suspicion.ts';
 import type { InteractiveVideoInstance, Suspicion } from './types.ts';
+import { createTypingTracker } from './typing.ts';
 
 let internalClicks = 0;
 
@@ -47,6 +48,22 @@ function readRenderer(document: Document): string | null {
   }
 }
 
+/**
+ * 손으로 누르는 자판을 쓰는 기기인지. 터치 화면이 있거나 주된 포인터가 손가락이면 화면 자판을 쓸 수 있다.
+ * 알 수 없으면 아닌 것으로 쳐서, 입력의 모양과 키 간격은 보지 않는다.
+ */
+function hasPhysicalKeyboard(window: Window): boolean {
+  try {
+    return window.navigator.maxTouchPoints === 0 && !window.matchMedia('(pointer: coarse)').matches;
+  } catch {
+    return false;
+  }
+}
+
+/** 글을 적는 칸. 빈칸 채우기의 빈칸이 여기에 든다 */
+const TEXT_FIELDS = 'input[type="text"], input:not([type]), textarea';
+type TextField = HTMLInputElement | HTMLTextAreaElement;
+
 export interface SuspicionWatchOptions {
   iframe: HTMLIFrameElement;
   instance: InteractiveVideoInstance;
@@ -70,6 +87,7 @@ export function attachSuspicionWatch({ iframe, instance, onSuspicion }: Suspicio
   const hostDocument = iframe.ownerDocument;
   const video = frameDocument.querySelector('video');
   const tracker = createSuspicionTracker();
+  const typing = createTypingTracker({ physicalKeyboard: hasPhysicalKeyboard(frameWindow) });
   const now = () => frameWindow.performance.now();
   let enabled = false;
   let detached = false;
@@ -134,7 +152,63 @@ export function attachSuspicionWatch({ iframe, instance, onSuspicion }: Suspicio
       if (event.target === root) tracker.leave();
     });
   }
-  listen(hostDocument, 'visibilitychange', () => tracker.leave());
+  listen(hostDocument, 'visibilitychange', () => {
+    tracker.leave();
+    typing.release();
+  });
+
+  // ── 글을 적는 문항 (빈칸 채우기)
+  // iframe 안의 요소는 바깥 창의 HTMLInputElement 가 아니라서 선택자로 가린다.
+  const asTextField = (target: EventTarget | null): TextField | null => {
+    const element = target as Element | null;
+    return element && typeof element.matches === 'function' && element.matches(TEXT_FIELDS)
+      ? (element as TextField)
+      : null;
+  };
+  const textFields = () => Array.from(frameDocument.querySelectorAll<TextField>(TEXT_FIELDS));
+  /** 빈칸의 글이 이벤트 없이 바뀌었는지 맞춰 본다. */
+  const settle = (field: TextField) => {
+    const finding = typing.settle(field, field.value);
+    if (finding) report(finding);
+  };
+  const settleAll = () => textFields().forEach(settle);
+  /** 문항이 보일 때 빈칸에 이미 든 글(이어 풀기로 되살린 답)은 기준으로 삼는다. */
+  const seeAll = () => textFields().forEach((field) => typing.seen(field, field.value));
+
+  listen(frameDocument, 'input', (event) => {
+    const field = asTextField(event.target);
+    if (!field) return;
+    const input = event as InputEvent;
+    const finding = typing.input(field, {
+      trusted: input.isTrusted,
+      inputType: input.inputType ?? '',
+      data: input.data ?? '',
+      composing: Boolean(input.isComposing),
+      value: field.value,
+    });
+    if (finding) report(finding);
+  });
+  // 스크립트가 value 를 직접 넣으면 이벤트가 나지 않는다. 그래서 채점으로 이어질 수 있는 입력(누름, 키)이
+  // 문항에 닿기 전에 빈칸마다 맞춰 본다. 빈칸 채우기는 채점하며 글을 스스로 다듬어 쓰므로 그보다 먼저 봐야 한다.
+  listen(frameDocument, 'click', settleAll);
+  listen(frameDocument, 'focusin', (event) => {
+    const field = asTextField(event.target);
+    if (field) settle(field);
+  });
+  listen(frameDocument, 'keydown', (event) => {
+    settleAll();
+    const key = event as KeyboardEvent;
+    if (!key.isTrusted) return;
+    // 처리한 시각이 아니라 이벤트가 생긴 시각으로 간격을 잰다. 화면이 밀려 이벤트가 몰려 와도 간격이 뭉치지 않는다.
+    const finding = typing.keyDown({ key: key.code || key.key, repeat: key.repeat }, key.timeStamp);
+    if (finding) report(finding);
+  });
+  listen(frameDocument, 'keyup', (event) => {
+    const key = event as KeyboardEvent;
+    if (key.isTrusted) typing.keyUp(key.code || key.key);
+  });
+  // 창을 떠난 동안 뗀 키는 알 수 없다.
+  listen(frameWindow, 'blur', () => typing.release());
 
   // ── 재생
   if (video) {
@@ -165,6 +239,7 @@ export function attachSuspicionWatch({ iframe, instance, onSuspicion }: Suspicio
   let dialogOpenedAt: number | undefined;
   instance.dnb?.dialog?.on?.('open', () => {
     dialogOpenedAt = now();
+    seeAll();
   });
   (instance.interactions ?? []).forEach((interaction, index) => {
     if (!interaction.isAnswerable()) return;
@@ -172,10 +247,13 @@ export function attachSuspicionWatch({ iframe, instance, onSuspicion }: Suspicio
     let displayedAt: number | undefined;
     interaction.on('display', () => {
       displayedAt = now();
+      seeAll();
     });
     interaction.on('xAPI', (event) => {
       if (detached || !GRADED_VERBS.includes(event.getVerb())) return;
       const shown = interaction.isButton() ? dialogOpenedAt : displayedAt;
+      // 스크립트가 문항의 채점을 직접 부르면 누름도 키도 없다. 여기서 한 번 더 맞춰 본다.
+      settleAll();
       if (shown === undefined) return;
       tracker.questionShown(id, shown);
       for (const finding of tracker.answered(id, now())) report(finding);
@@ -200,6 +278,7 @@ export function attachSuspicionWatch({ iframe, instance, onSuspicion }: Suspicio
     },
     forgetPointer() {
       tracker.leave();
+      typing.release();
     },
     acknowledge() {
       tracker.input(now());

@@ -105,6 +105,7 @@ export function App() {
   const [suspicions, setSuspicions] = useState<Suspicion[]>([]);
   const [challenges, setChallenges] = useState<ChallengeEvent[]>([]);
   const [locks, setLocks] = useState<LockEvent[]>([]);
+  const [answerNote, setAnswerNote] = useState('');
   const [board, setBoard] = useState(EMPTY_BOARD);
   const [entries, setEntries] = useState<LogEntry[]>([]);
   const player = useRef<PlayerHandle>(null);
@@ -234,6 +235,18 @@ export function App() {
       frame?.querySelector<HTMLElement>('.h5p-controls .h5p-play')?.click();
     }, 300);
   };
+  // 사람의 타자 없이 스크립트가 답을 넣는 것을 흉내 낸다. 화면에 보이는 첫 빈칸에 value 를 직접 넣는다.
+  const sendScriptedAnswer = () => {
+    const frame = stage.current?.querySelector('iframe')?.contentDocument;
+    const blanks = Array.from(frame?.querySelectorAll<HTMLInputElement>('.h5p-text-input') ?? []);
+    const blank = blanks.find((input) => !input.disabled && input.getClientRects().length > 0);
+    if (!blank) {
+      setAnswerNote('화면에 빈칸이 없습니다. 빈칸 채우기 문항이 열려 있을 때 눌러 주세요.');
+      return;
+    }
+    blank.value = '스크립트';
+    setAnswerNote('첫 빈칸에 글을 넣었습니다. 문항을 누르거나 채점하면 기록됩니다.');
+  };
   // 다시 뽑으면 플레이어를 새로 만들고, 지금까지의 진도와 기록도 처음으로 돌린다.
   const redraw = () => {
     setDraw({ seed: newSeed(), pinned: false });
@@ -242,6 +255,7 @@ export function App() {
     setSuspicions([]);
     setChallenges([]);
     setLocks([]);
+    setAnswerNote('');
     setBoard(EMPTY_BOARD);
     setEntries([]);
   };
@@ -324,6 +338,8 @@ export function App() {
               challenges={challenges}
               challengeTest={{
                 onScriptedClick: sendScriptedClick,
+                onScriptedAnswer: sendScriptedAnswer,
+                answerNote,
                 keys: TURNSTILE_KEYS,
                 verified: Boolean(TURNSTILE_VERIFY_URL),
               }}

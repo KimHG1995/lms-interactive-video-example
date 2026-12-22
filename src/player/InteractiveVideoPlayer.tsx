@@ -12,6 +12,7 @@ import { type IdentityConfig, type Lock, attachLock } from './lockOverlay.ts';
 import { DEFAULT_POLICY, type PlayerPolicy, watchesAutomation } from './policy.ts';
 import { type PolicyController, attachPolicyController } from './policyController.ts';
 import { QUESTION_DIALOG_CSS, keepQuestionOpen } from './questionDialog.ts';
+import { attachReleaseNotice } from './releaseNotice.ts';
 import { type SuspicionWatch, attachSuspicionWatch } from './suspicionWatch.ts';
 import type {
   BlockedAttempt,
@@ -238,11 +239,18 @@ export function InteractiveVideoPlayer({
         watch.forgetPointer();
         watch.acknowledge();
       };
+      // 확인을 띄운 그 입력은 삼켜져 적용되지 않는다. 확인을 마치고 풀리면 그렇다고 알린다.
+      const notice = attachReleaseNotice(iframe);
+      cleanups.push(() => notice.destroy());
       const challenger = attachChallenge({
         iframe,
         instance,
         freeze,
-        onEvent: (event) => latest.current.onChallenge?.(event),
+        onEvent: (event) => {
+          if (event.kind === 'opened') notice.hide();
+          if (event.kind === 'passed') notice.show();
+          latest.current.onChallenge?.(event);
+        },
         onRelease: released,
       });
       cleanups.push(() => challenger.destroy());
@@ -250,7 +258,12 @@ export function InteractiveVideoPlayer({
         iframe,
         instance,
         freeze,
-        onEvent: (event) => latest.current.onLock?.(event),
+        onEvent: (event) => {
+          if (event.kind === 'locked') notice.hide();
+          // 운영자가 풀었거나 정책에서 끈 것은 수강생이 무엇을 누르던 중이 아니므로 알리지 않는다.
+          if (event.kind === 'released' && event.by === 'identity') notice.show();
+          latest.current.onLock?.(event);
+        },
         onRelease: released,
         takeOver: () => challenger.dismiss(),
       });

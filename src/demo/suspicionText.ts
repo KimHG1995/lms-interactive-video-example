@@ -3,6 +3,8 @@ import type { Suspicion } from '../player/types.ts';
 import { clock } from './format.ts';
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}초`;
+const letters = (count: number | undefined) => `${count ?? 0}자`;
+const millis = (ms: number | undefined) => `${Math.round(ms ?? 0)}ms`;
 const target = (name: string | undefined) => (name ? ` (${name})` : '');
 
 export function describeSuspicion(suspicion: Suspicion): string {
@@ -27,5 +29,19 @@ export function describeSuspicion(suspicion: Suspicion): string {
       return `${clock(suspicion.at)} 의 문제를 보인 지 ${seconds(suspicion.value ?? 0)} 만에 채점`;
     case 'regular-answers':
       return `문제마다 푸는 시간이 거의 같음 (차이 ${seconds(suspicion.value ?? 0)} 이내)`;
+    case 'silent-text':
+      return `${clock(suspicion.at)} 에 빈칸의 글이 입력 없이 바뀜 (${letters(suspicion.value)})`;
+    case 'scripted-text':
+      return `${clock(suspicion.at)} 에 스크립트가 만든 입력으로 빈칸이 채워짐 (${letters(suspicion.value)})`;
+    case 'inserted-text':
+      return `${clock(suspicion.at)} 에 키를 누르지 않고 빈칸에 ${letters(suspicion.value)}가 한 번에 들어옴`;
+    case 'uncomposed-hangul':
+      return `${clock(suspicion.at)} 에 한글이 조합 과정 없이 빈칸에 들어옴`;
+    case 'pasted-text':
+      return `${clock(suspicion.at)} 에 빈칸에 붙여 넣음 (${letters(suspicion.value)})`;
+    case 'fast-keys':
+      return `${clock(suspicion.at)} 에 사람 손보다 빠르게 키가 이어짐 (간격 ${millis(suspicion.value)} 이내)`;
+    case 'regular-keys':
+      return `${clock(suspicion.at)} 에 키 간격이 거의 같음 (차이 ${millis(suspicion.value)} 이내)`;
   }
 }

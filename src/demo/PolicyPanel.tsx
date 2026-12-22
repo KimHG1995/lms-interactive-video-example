@@ -29,6 +29,10 @@ const lockLabel = (limit: number) => (limit === 0 ? '끔' : `${limit}회에 잠�
 export interface ChallengeTest {
   /** 플레이어의 재생 단추를 스크립트로 누른다 */
   onScriptedClick: () => void;
+  /** 화면에 열린 빈칸 채우기 문항의 빈칸에 스크립트로 글을 넣는다 */
+  onScriptedAnswer: () => void;
+  /** 빈칸에 글을 넣은 결과 */
+  answerNote: string;
   /** 어떤 키로 확인하는지 (시험용, 실제, 미완성) */
   keys: KeyState;
   /** 위젯이 낸 토큰을 서버에서 검증하는지 */
@@ -203,7 +207,7 @@ export function PolicyPanel({
         />
         <Toggle
           label="자동 조작 의심 기록"
-          hint="스크립트 클릭, 경로 없는 클릭, 기계적인 경로, 입력 없는 재생과 채점을 기록 (막지는 않음)"
+          hint="스크립트 클릭, 경로 없는 클릭, 기계적인 경로, 입력 없는 재생과 채점, 빈칸에 타자 없이 들어온 답을 기록 (막지는 않음)"
           checked={policy.detectAutomation}
           onChange={(detectAutomation) => set({ detectAutomation })}
         />
@@ -278,6 +282,18 @@ export function PolicyPanel({
             재생 단추를 스크립트로 눌러 의심 입력을 하나 만듭니다.
             {policy.challengeSuspicious && ` ${describeKeys(challengeTest.keys, challengeTest.verified)}`}
           </p>
+          <button type="button" className="probe" onClick={challengeTest.onScriptedAnswer}>
+            빈칸에 스크립트로 답 넣기
+          </button>
+          <p className="hint">
+            열려 있는 빈칸 채우기 문항의 첫 빈칸에 글을 직접 넣습니다. 입력 이벤트가 나지 않으므로, 그 뒤에 문항을
+            누르거나 채점할 때 기록됩니다.
+          </p>
+          {challengeTest.answerNote && (
+            <p className="hint" role="status">
+              {challengeTest.answerNote}
+            </p>
+          )}
           {locked && (
             <button type="button" className="unlock" onClick={onUnlock}>
               잠금 풀기 (운영자)

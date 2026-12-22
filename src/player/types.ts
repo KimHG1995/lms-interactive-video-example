@@ -93,7 +93,10 @@ export interface Suspicion {
   at: number;
   /** 누른 대상 (scripted, pathless, robotic) */
   target?: string;
-  /** 걸린 시간 또는 시간 차이, ms (fast-answer, regular-answers, no-input-answer) */
+  /**
+   * 걸린 시간 또는 시간 차이, ms (fast-answer, regular-answers, no-input-answer, fast-keys, regular-keys).
+   * 빈칸의 글에서 짚은 것(silent-text, scripted-text, inserted-text, uncomposed-hangul, pasted-text)은 들어온 글자 수
+   */
   value?: number;
   /** 덧붙이는 정보. software-gpu 는 그래픽 장치 이름 */
   note?: string;
